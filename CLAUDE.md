@@ -15,7 +15,7 @@ Loosely pinned to TurboNZL/turboengine (`.turboengine.json`). Reference, not dep
 | Clients | Web first (plain TypeScript/ES modules, no framework, installable PWA, must work on iOS Safari/PWA). Later: native Android, Debian (systemd user service, memory-lean, instant notifications), iOS if feasible |
 | Hosting | Client on Cloudflare Pages; `/api/*` and WebSocket proxied by a Pages Function to a `cloudflared` tunnel to the Pi. Server must reject requests lacking a secret header injected by that Function, plus per-IP rate limits, body limits, auth before work |
 | Data | One folder chosen at setup (external drive, never the SD card); config pointer in `/etc/turbochat/config.toml` |
-| Git flow | No pull requests, no auto-pr, no prebuilt-release: commit and push straight to `main` (owner's preference; recorded in turboengine) |
+| Git flow | No pull requests and no auto-pr: commit and push straight to `main`. `prebuilt-release` stays (it is what gives vYYYY.M.N numbering and build reuse): `build.yml` builds on every push and a push to `main` reuses the earlier build of the same commit (`scripts/ci/reuse-build.mjs`, direct-push variant). GitHub Actions settings already done by the owner |
 | Port | 47904, `TURBOCHAT_PORT`, listens on 127.0.0.1 by default |
 | Encryption | No E2EE. Server-side plaintext with full-text search (FTS5). TLS to Cloudflare |
 | Search | Server-side full-text with `from:`, `in:`, `has:`, `before:`, `after:` filters |
@@ -28,8 +28,12 @@ Loosely pinned to TurboNZL/turboengine (`.turboengine.json`). Reference, not dep
 
 ## Repo layout
 - `server/`: Rust server (`config.rs`, `db.rs` migrations, `setup.rs` interactive storage setup, `main.rs`)
-- `web/`: placeholder dark-only PWA shell (`index.html`, `style.css`, `app.js`, `sw.js`) and `functions/api/[[path]].js`, the Pages Function that proxies `/api` with the secret header
+- `web/public/`: placeholder dark-only PWA shell; `web/functions/api/[[path]].js`: the Pages Function that proxies `/api` with the secret header and the Access service token
+- `server/src/cloudflare.rs`: provisioning through the Cloudflare API (tunnel, DNS, Access, Pages, deploy) following engine `docs/CLOUDFLARE.md`
+- `.github/workflows/build.yml` (versioned builds + release), `pages.yml` (site deploy on push to main)
 - `docs/screenshots/`: README images (regenerate with Playwright against a running server when the UI changes)
+- Cloudflare provisioning: tested only against a local fake of the API (`TURBOCHAT_CF_API` overrides the base URL), never against real Cloudflare. Endpoint shapes were checked against Cloudflare's docs. Policy is an account-level `non_identity` policy with a `service_token` rule
+- Workflows: YAML-valid, reuse script unit tested; never run on GitHub
 - `scripts/install.sh`: one-line installer
 
 ## What exists and is tested

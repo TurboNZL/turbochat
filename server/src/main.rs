@@ -1,3 +1,4 @@
+mod cloudflare;
 mod config;
 mod db;
 mod setup;

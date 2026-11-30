@@ -48,7 +48,7 @@ DATA_DIR="$(sed -n 's/^data_dir *= *"\(.*\)"/\1/p' /etc/turbochat/config.toml)"
 mkdir -p "$DATA_DIR"; chown -R "$USER_NAME:$USER_NAME" "$DATA_DIR"
 sed -i '/^web_dir/d' /etc/turbochat/config.toml
 # the Pi serves the client itself only on the LAN; in Cloudflare mode Pages serves it
-grep -q '^proxy_secret' /etc/turbochat/config.toml || echo "web_dir = \"$APP_DIR/web\"" >> /etc/turbochat/config.toml
+grep -q '^proxy_secret' /etc/turbochat/config.toml || echo "web_dir = \"$APP_DIR/web/public\"" >> /etc/turbochat/config.toml
 chown root:"$USER_NAME" /etc/turbochat/config.toml; chmod 640 /etc/turbochat/config.toml
 SECRET="$(sed -n 's/^proxy_secret *= *"\(.*\)"/\1/p' /etc/turbochat/config.toml)"
 

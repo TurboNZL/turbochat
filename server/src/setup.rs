@@ -1,3 +1,4 @@
+use crate::cloudflare;
 use crate::config::{config_path, random_secret, write_private, Config, DEFAULT_PORT};
 use std::io::{BufRead, Write};
 use std::os::unix::fs::MetadataExt;
@@ -52,24 +53,41 @@ pub fn run(lan_only: bool) -> Result<(), String> {
     let tunnel_file = dir.join("tunnel-token");
 
     if mode.to_lowercase().starts_with('c') {
-        println!("\nCloudflare steps (dashboard > Zero Trust > Networks > Tunnels):");
-        println!("  1. Create a tunnel, copy its token.");
-        println!("  2. Add a public hostname for it (for example origin.example.org) with service http://localhost:{port}");
-        let token = ask("Paste the tunnel token (blank to skip and add it later)", "");
-        let origin = ask("Public hostname of the tunnel", "origin.example.org");
-        if !token.is_empty() {
-            write_private(&tunnel_file, &token, 0o600).map_err(|e| format!("cannot save token: {e}"))?;
-        }
         let secret = match existing.and_then(|c| c.proxy_secret) {
             Some(s) => s,
             None => random_secret().map_err(|e| format!("no randomness: {e}"))?,
         };
         cfg.proxy_secret = Some(secret.clone());
-        println!("\nIn Cloudflare Pages (your project > Settings > Variables and Secrets) set:");
-        println!("  ORIGIN_URL     = https://{origin}");
-        println!("  ORIGIN_SECRET  = {secret}   (add it as a Secret)");
-        println!("The Pages project root is the `web` folder of this repository; it already contains the /api proxy function.");
-        println!("The server answers 404 to anything without that secret, so the tunnel hostname is useless on its own.");
+        println!("\nThe setup can do the Cloudflare side for you with an API token (used for this run only, never saved).");
+        println!("Create one at dash.cloudflare.com > My Profile > API Tokens > Create Token > Custom token, with:");
+        println!("  Account: Cloudflare Tunnel (Edit), Access: Apps and Policies (Edit), Access: Service Tokens (Edit), Cloudflare Pages (Edit)");
+        println!("  Zone:    DNS (Edit), Zone (Read)");
+        let api = ask("API token (blank to do the Cloudflare steps by hand)", "");
+        let app_host = ask("Address people will open", "chat.example.org");
+        let mut labels = app_host.splitn(2, '.');
+        let (a, b) = (labels.next().unwrap_or("chat"), labels.next().unwrap_or("example.org"));
+        let origin_host = ask("Hidden hostname for the tunnel", &format!("{a}-origin.{b}"));
+        if !api.is_empty() {
+            println!("\nConfiguring Cloudflare:");
+            let web_dir = PathBuf::from(std::env::var("TURBOCHAT_WEB_SRC").unwrap_or_else(|_| "/opt/turbochat/web".into()));
+            let p = cloudflare::provision(&cloudflare::Cf::new(&api), &app_host, &origin_host, port, &secret, &web_dir)?;
+            write_private(&tunnel_file, &p.tunnel_token, 0o600).map_err(|e| format!("cannot save tunnel token: {e}"))?;
+            println!("\nCloudflare is set up. Open https://{app_host} once the site has finished deploying.");
+            println!("Keep this for native clients later (it is shown only now); the web client already has it:");
+            println!("  Access client id:     {}", p.access_id);
+            println!("  Access client secret: {}", p.access_secret);
+            println!("Service tokens last one year; run setup again to rotate it.");
+        } else {
+            println!("\nBy hand (dashboard > Zero Trust > Networks > Tunnels): create a tunnel, add a public hostname {origin_host} with service http://localhost:{port},");
+            println!("then paste its token here so the installer can run it.");
+            let token = ask("Tunnel token (blank to add it later)", "");
+            if !token.is_empty() { write_private(&tunnel_file, &token, 0o600).map_err(|e| format!("cannot save token: {e}"))?; }
+            println!("\nIn Cloudflare Pages (Settings > Variables and Secrets) set:");
+            println!("  ORIGIN_URL     = https://{origin_host}");
+            println!("  ORIGIN_SECRET  = {secret}   (as a Secret)");
+            println!("Deploy the `web` folder (functions + public) to the project. See docs/CLOUDFLARE.md in the turboengine repository for Access.");
+        }
+        println!("The server answers 404 to anything without the secret header, so the tunnel hostname is useless on its own.");
     } else {
         cfg.host = "0.0.0.0".into();
         let _ = std::fs::remove_file(&tunnel_file);

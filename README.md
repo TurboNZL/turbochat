@@ -53,9 +53,25 @@ The installer asks where to store data (use the external drive), whether to use 
 | Mode | What it does |
 |---|---|
 | `lan` | Serves the client and API on `0.0.0.0:47904`. Do not forward this port from your router. |
-| `cloudflare` | Listens on `127.0.0.1` only. Installs `cloudflared` with your tunnel token. The client is served by Cloudflare Pages, and a Pages Function forwards `/api` to the tunnel with a secret header. The server answers 404 to every request without that secret. |
+| `cloudflare` | Listens on `127.0.0.1` only. The client is served by Cloudflare Pages and a Pages Function forwards `/api` to a hidden tunnel hostname. The server answers 404 to every request without a secret header, and Cloudflare Access (a service token) sits in front of the tunnel hostname as a second lock. |
 
-In Cloudflare mode the installer prints two values, `ORIGIN_URL` and `ORIGIN_SECRET`. Set them on your Pages project, whose root is the `web` folder of this repository.
+#### Cloudflare, automated
+
+Choose `cloudflare` in the installer and paste a Cloudflare API token. The token is used for that run only and is never saved. It needs these permissions:
+
+- Account: Cloudflare Tunnel (Edit), Access: Apps and Policies (Edit), Access: Service Tokens (Edit), Cloudflare Pages (Edit)
+- Zone: DNS (Edit), Zone (Read)
+
+The installer then does everything in the engine's `docs/CLOUDFLARE.md` that applies:
+
+1. Creates the tunnel, routes the hidden hostname to the server and creates its DNS record.
+2. Creates an Access service token, a Service Auth policy that selects it, and the Access application on the hidden hostname.
+3. Creates the Pages project with `ORIGIN_URL`, `ORIGIN_SECRET` and the service token as variables, attaches your domain and creates its DNS record.
+4. Uploads the site with `wrangler` (installs Node if needed) and installs the tunnel service on the Pi.
+
+Running it again updates what exists and rotates the service token secret. Leaving the token blank walks you through the same steps by hand.
+
+To have every push to `main` update the site, set the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` and the repository variable `PAGES_PROJECT`.
 
 Port numbers must be unique on a machine. Change the port in `/etc/turbochat/config.toml` or with `TURBOCHAT_PORT`.
 
@@ -74,8 +90,13 @@ Health check: `GET /api/health`.
 
 ```bash
 cargo test
-TURBOCHAT_DATA=/tmp/turbochat TURBOCHAT_WEB=$PWD/web cargo run -p turbochat-server
+node --test test/reuse-build.test.mjs
+TURBOCHAT_DATA=/tmp/turbochat TURBOCHAT_WEB=$PWD/web/public cargo run -p turbochat-server
 ```
+
+## Releases
+
+Versions are `vYYYY.M.N`. Every push builds; a push to `main` publishes a release, reusing the build of the same commit when an earlier push already made it.
 
 ## License
 
