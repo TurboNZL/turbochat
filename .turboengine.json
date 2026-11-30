@@ -1,0 +1,7 @@
+{
+  "engine": { "repo": "TurboNZL/turboengine", "ref": "2de8a3c" },
+  "modules": [],
+  "themes": "off",
+  "moved": {},
+  "notes": "Deliberately loose pin. The server is Rust, so the Node-based modules (self-hosted-server, docker-self-host, updaters) do not apply as files; only the conventions are followed: port from docs/PORTS.md (47904, setting TURBOCHAT_PORT), /api/health, one process serving /api and the client, pragma user_version migrations, one-line installer, data on the external drive. Modules to adopt later if wanted: release-pipeline, prebuilt-release, cloudflare-access, device-pairing."
+}

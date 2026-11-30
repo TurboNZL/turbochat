@@ -1,0 +1,43 @@
+# turbochat: project handoff
+
+Read this first, then `PROJECT_BRIEF.md`. This file is the running state and decision log: update it whenever a decision or the state changes.
+
+## STANDING RULE: no personal context in the repo
+This is a general-purpose small-group messenger. **Nothing in this repository may state or imply who it is for, why it was made, or any relationship between its users**: not in code, comments, docs, README, UI text, config, test data, commit messages, PR text or issue text. Describe features, never motives. Use neutral placeholder names (`alice`, `bob`). If the user shares personal context in a session, do not copy it into any file. Check every diff for this before committing.
+
+## Engine
+Loosely pinned to TurboNZL/turboengine (`.turboengine.json`). Reference, not dependency. Follow its server conventions (`docs/SERVER_APPS.md`, `docs/PORTS.md`) where they fit a Rust server; ignore the Node-specific parts.
+
+## Decisions made (don't re-ask)
+| Topic | Decision |
+|---|---|
+| Server | Rust (axum, rusqlite/SQLite WAL + FTS5), single binary, Raspberry Pi 5, Debian 13 aarch64 |
+| Clients | Web first (plain TypeScript/ES modules, no framework, installable PWA, must work on iOS Safari/PWA). Later: native Android, Debian (systemd user service, memory-lean, instant notifications), iOS if feasible |
+| Hosting | Client on Cloudflare Pages; `/api/*` and WebSocket proxied by a Pages Function to a `cloudflared` tunnel to the Pi. Server must reject requests lacking a secret header injected by that Function, plus per-IP rate limits, body limits, auth before work |
+| Data | One folder chosen at setup (external drive, never the SD card); config pointer in `/etc/turbochat/config.toml` |
+| Port | 47904, `TURBOCHAT_PORT`, listens on 127.0.0.1 by default |
+| Encryption | No E2EE. Server-side plaintext with full-text search (FTS5). TLS to Cloudflare |
+| Search | Server-side full-text with `from:`, `in:`, `has:`, `before:`, `after:` filters |
+| Structure | Groups of up to 10 members; each group has multiple channels |
+| Media | Quick-capture camera (double-tap an empty area), photo/video, filters, stickers. Saved and searchable by default; view-once and time-limited as options. Front camera uses screen flash; rear uses torch where supported (iOS 17.4+ torch constraint, feature-detected) |
+| Deleting | Own message: delete for everyone. Others' messages: delete for me only. Full chat deletion available. Local file export of a chat |
+| Auth | Account creation only with a passkey. Devices without one use QR (phone-as-authenticator). Settings can enable TOTP + username as an extra sign-in method. New-device linking by approval from a logged-in device so Linux isn't a login hassle |
+| Calling | Not in v1 |
+| Screenshot blocking | Not doing it |
+
+## Repo layout
+- `server/`: Rust server (`config.rs`, `db.rs` migrations, `setup.rs` interactive storage setup, `main.rs`)
+- `web/`: placeholder PWA shell (replace with the real client)
+- `scripts/install.sh`: one-line installer
+
+## What exists and is tested
+- `GET /api/health`, static client serving with index fallback, env overrides
+- Schema v1 (users, groups, members, channels, messages, per-user hidden, FTS5 kept in sync by triggers): unit tested
+- `turbochat-server setup` (data folder, port; warns if on the system disk)
+- `scripts/install.sh`: syntax-checked only, not run on a Pi
+
+## Not built yet
+Passkey auth, TOTP, device linking, groups/channels/messages API, WebSocket, search API, media, stickers, delete/export, the real client, Pages Function proxy + secret-header check, rate limiting, release pipeline (the installer falls back to building from source until a release asset exists).
+
+## Session log
+- Session 1: skeleton, schema, setup CLI, installer, placeholder client.
