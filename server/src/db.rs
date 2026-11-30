@@ -1,7 +1,7 @@
 use rusqlite::Connection;
 use std::path::Path;
 
-const LATEST: i64 = 1;
+const LATEST: i64 = 2;
 
 const V1: &str = "
 CREATE TABLE users(
@@ -31,6 +31,38 @@ CREATE TRIGGER messages_au AFTER UPDATE OF body ON messages BEGIN
   INSERT INTO messages_fts(rowid, body) VALUES (new.id, new.body); END;
 ";
 
+const V2: &str = "
+ALTER TABLE users ADD COLUMN uuid TEXT;
+ALTER TABLE users ADD COLUMN username TEXT;
+ALTER TABLE users ADD COLUMN totp_secret TEXT;
+ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN totp_last INTEGER NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX users_username ON users(username) WHERE username IS NOT NULL;
+CREATE UNIQUE INDEX users_uuid ON users(uuid);
+CREATE TABLE passkeys(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  cred_id BLOB NOT NULL UNIQUE, passkey TEXT NOT NULL, label TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE sessions(
+  token_hash BLOB PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL);
+CREATE TABLE invites(
+  code TEXT PRIMARY KEY, group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  created_by INTEGER NOT NULL, expires_at INTEGER NOT NULL, max_uses INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE media(
+  id TEXT PRIMARY KEY, owner_id INTEGER NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL, ext TEXT NOT NULL,
+  size INTEGER NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE stickers(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  media_id TEXT NOT NULL, name TEXT NOT NULL);
+CREATE TABLE views(message_id INTEGER NOT NULL, user_id INTEGER NOT NULL, opened_at INTEGER NOT NULL, PRIMARY KEY(message_id, user_id));
+ALTER TABLE groups ADD COLUMN owner_id INTEGER;
+ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'text';
+ALTER TABLE messages ADD COLUMN media_id TEXT;
+ALTER TABLE messages ADD COLUMN view_once INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE messages ADD COLUMN expired INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX messages_expiry ON messages(expires_at) WHERE expires_at IS NOT NULL;
+";
+
 /// Opens the database under `data_dir`, migrating by `user_version`.
 /// Refuses a database written by a newer version.
 pub fn open(data_dir: &Path) -> Result<Connection, String> {
@@ -44,6 +76,9 @@ pub fn open(data_dir: &Path) -> Result<Connection, String> {
     }
     if v < 1 {
         conn.execute_batch(&format!("BEGIN; {V1} PRAGMA user_version=1; COMMIT;")).map_err(|e| e.to_string())?;
+    }
+    if v < 2 {
+        conn.execute_batch(&format!("BEGIN; {V2} PRAGMA user_version=2; COMMIT;")).map_err(|e| e.to_string())?;
     }
     Ok(conn)
 }
@@ -67,7 +102,7 @@ mod tests {
         assert_eq!((hit("cat"), hit("dog")), (0, 1));
         c.execute("DELETE FROM messages WHERE id=1", []).unwrap();
         assert_eq!(hit("dog"), 0);
-        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
         drop(c);
         let _ = std::fs::remove_dir_all(dir);
     }

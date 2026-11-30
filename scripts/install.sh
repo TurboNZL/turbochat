@@ -19,7 +19,7 @@ case "$(uname -m)" in aarch64|arm64) ASSET="turbochat-server-aarch64" ;; x86_64)
 
 say "1/4 Packages"
 DEBIAN_FRONTEND=noninteractive apt-get update -y >/dev/null
-DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates git >/dev/null
+DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates git openssl >/dev/null
 
 say "2/4 Downloading the program"
 mkdir -p "$APP_DIR"
@@ -30,7 +30,7 @@ if [ -n "$ASSET" ] && curl -fsSL "https://github.com/$REPO/releases/latest/downl
   chmod 755 "$BIN.new"; mv "$BIN.new" "$BIN"; echo "    downloaded a release build"
 else
   rm -f "$BIN.new"; echo "    no release build available, building from source (a few minutes)"
-  DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential >/dev/null
+  DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential pkg-config libssl-dev >/dev/null
   command -v cargo >/dev/null || { curl -fsSL https://sh.rustup.rs | RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo sh -s -- -y --profile minimal >/dev/null; }
   export PATH="/opt/cargo/bin:$PATH" RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo
   (cd "$APP_DIR/src" && cargo build --release -p turbochat-server)
@@ -91,5 +91,7 @@ PORT="$(sed -n 's/^port *= *\([0-9]*\)/\1/p' /etc/turbochat/config.toml)"
 for _ in $(seq 1 30); do curl -fsS ${SECRET:+-H "x-turbochat-origin: $SECRET"} "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && ok=1 && break; sleep 1; done
 [ "${ok:-0}" = 1 ] || die "did not start: journalctl -u turbochat -n 50"
 printf '\n\033[1m\033[32mDone.\033[0m Data in %s, port %s\n    Logs: journalctl -u turbochat -f\n' "$DATA_DIR" "$PORT"
+[ -s "$DATA_DIR/setup-code" ] && printf '\n    First account: open the address and use the setup code  \033[1m%s\033[0m\n' "$(cat "$DATA_DIR/setup-code")"
+[ -s "$DATA_DIR/setup-code" ] && printf '\n    First account: open the address and use the setup code  \033[1m%s\033[0m\n' "$(cat "$DATA_DIR/setup-code")"
 if [ -n "$SECRET" ]; then echo "    Cloudflare mode: finish by deploying the web folder to Pages with the ORIGIN_URL and ORIGIN_SECRET shown above"
 else for ip in $(hostname -I); do case "$ip" in *:*) ;; *) echo "    Open http://$ip:$PORT on your network" ;; esac; done; fi

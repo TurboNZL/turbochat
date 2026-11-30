@@ -6,12 +6,18 @@ Rust server, SQLite full-text search, installable dark-mode web client.
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/phone.png" alt="Phone view of the web client" width="240">
-  &nbsp;&nbsp;
-  <img src="docs/screenshots/desktop.png" alt="Desktop view of the web client" width="520">
+  <img src="docs/screenshots/chat-desktop.png" alt="Desktop chat view" width="560">
+  &nbsp;
+  <img src="docs/screenshots/chat-phone.png" alt="Phone chat view" width="220">
 </p>
 
-<p align="center"><sub>Current state: the server and a status page. Sign-in and chat features are in progress.</sub></p>
+<p align="center">
+  <img src="docs/screenshots/search.png" alt="Search with a from: filter" width="400">
+  &nbsp;
+  <img src="docs/screenshots/camera.png" alt="Camera with filters and flash" width="200">
+</p>
+
+<p align="center"><sub>Screenshots are taken by the end-to-end test against the real app. The camera shows the browser's built-in test pattern instead of a real camera.</sub></p>
 
 ---
 
@@ -19,18 +25,26 @@ Rust server, SQLite full-text search, installable dark-mode web client.
 
 | | |
 |---|---|
-| Server | Rust (axum), a single static binary, SQLite in WAL mode with FTS5 search |
-| Client | Plain TypeScript and ES modules, no framework, installable PWA, dark only |
+| Server | Rust (axum), one binary, SQLite in WAL mode with FTS5 search, WebAuthn passkeys |
+| Client | Plain ES modules, no framework and no build step, installable PWA, dark only |
 | Hosting | Raspberry Pi 5, Debian 13; client on Cloudflare Pages, API through a Cloudflare Tunnel |
 | Storage | Everything in one folder you choose, intended for an external drive |
 
-### Planned features
+### Features
 
-- Groups of up to 10 members, each with multiple channels
-- Fast search across all messages with `from:`, `in:`, `has:`, `before:` and `after:` filters
-- Quick camera capture, filters, stickers, and photos or videos that can be saved, view-once or time-limited
-- Passkey sign-in, optional TOTP, and device linking by approval
-- Delete your own messages for everyone, delete others' for yourself, export any chat to a file
+- Groups of up to 10 members, each with multiple channels; groups are joined by single-use invite links
+- Live messages over a WebSocket, replies, edit, and unread markers
+- Search across everything you can see, with `from:`, `in:`, `has:`, `before:` and `after:` filters, quoted phrases and prefix matching
+- Camera: double tap empty space, tap for a photo, hold for a video, eight live filters, flash (torch on the back camera where the browser allows it, screen flash otherwise), front and back switch
+- Photos and videos are saved by default; each message can instead be view-once or disappear after 10 seconds, an hour or a day
+- Stickers: add your own pictures and send them
+- Delete your own messages for everyone, delete anyone's for yourself, clear a chat for yourself, delete a channel or group, export a chat as text or JSON
+- Sign-in with passkeys only for new accounts; optional username and authenticator code (TOTP) from settings; extra passkeys for other devices
+- Installable dark-mode PWA with an offline shell
+
+### Not built yet
+
+Push notifications, calling, native clients, key backup of messages (there is no end-to-end encryption: the server stores plain text so it can search it), QR code image for TOTP setup (the secret and an `otpauth://` link are shown), rate limiting beyond the auth and send endpoints.
 
 ## Install the server
 
@@ -86,11 +100,16 @@ Port numbers must be unique on a machine. Change the port in `/etc/turbochat/con
 
 Health check: `GET /api/health`.
 
+## Passkeys need https
+
+Browsers only allow passkeys, the camera and installing the app on a secure address. `https://` addresses qualify, and so does `http://localhost` on the machine itself. A plain `http://192.168.x.x` address on your network does not. The easy way to get https is Cloudflare mode. In LAN mode, setup asks for the address people will use and you put your own https reverse proxy in front.
+
 ## Develop
 
 ```bash
 cargo test
 node --test test/reuse-build.test.mjs
+NODE_PATH=$(npm root -g) node test/e2e.mjs   # real browser, virtual passkeys, fake camera (needs Playwright)
 TURBOCHAT_DATA=/tmp/turbochat TURBOCHAT_WEB=$PWD/web/public cargo run -p turbochat-server
 ```
 

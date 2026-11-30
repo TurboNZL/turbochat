@@ -42,7 +42,7 @@ pub fn run(lan_only: bool) -> Result<(), String> {
 
     let path = config_path();
     let existing = std::fs::read_to_string(&path).ok().and_then(|s| toml::from_str::<Config>(&s).ok());
-    let mut cfg = Config { data_dir: data.clone(), port, host: "127.0.0.1".into(), web_dir: None, proxy_secret: None };
+    let mut cfg = Config { data_dir: data.clone(), port, host: "127.0.0.1".into(), web_dir: None, proxy_secret: None, public_url: None };
 
     println!("\nHow will people reach this server?");
     println!("  cloudflare  through a Cloudflare Tunnel and a Pages site (reachable from anywhere)");
@@ -70,6 +70,7 @@ pub fn run(lan_only: bool) -> Result<(), String> {
         if !api.is_empty() {
             println!("\nConfiguring Cloudflare:");
             let web_dir = PathBuf::from(std::env::var("TURBOCHAT_WEB_SRC").unwrap_or_else(|_| "/opt/turbochat/web".into()));
+            cfg.public_url = Some(format!("https://{app_host}"));
             let p = cloudflare::provision(&cloudflare::Cf::new(&api), &app_host, &origin_host, port, &secret, &web_dir)?;
             write_private(&tunnel_file, &p.tunnel_token, 0o600).map_err(|e| format!("cannot save tunnel token: {e}"))?;
             println!("\nCloudflare is set up. Open https://{app_host} once the site has finished deploying.");
@@ -78,6 +79,7 @@ pub fn run(lan_only: bool) -> Result<(), String> {
             println!("  Access client secret: {}", p.access_secret);
             println!("Service tokens last one year; run setup again to rotate it.");
         } else {
+            cfg.public_url = Some(format!("https://{app_host}"));
             println!("\nBy hand (dashboard > Zero Trust > Networks > Tunnels): create a tunnel, add a public hostname {origin_host} with service http://localhost:{port},");
             println!("then paste its token here so the installer can run it.");
             let token = ask("Tunnel token (blank to add it later)", "");
@@ -91,6 +93,10 @@ pub fn run(lan_only: bool) -> Result<(), String> {
     } else {
         cfg.host = "0.0.0.0".into();
         let _ = std::fs::remove_file(&tunnel_file);
+        println!("\nPasskeys, the camera and installing the app need a secure address (https), and a plain http://<ip> address on your network does not count.");
+        println!("Enter the https address people will use (for example from a reverse proxy), or leave it to use http://localhost:{port} on this machine only.");
+        let u = ask("Address", &format!("http://localhost:{port}"));
+        cfg.public_url = Some(u);
         println!("\nLAN mode: serving the client and API on 0.0.0.0:{port}. Do not forward this port from your router.");
     }
 

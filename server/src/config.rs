@@ -12,6 +12,9 @@ pub struct Config {
     /// Set in Cloudflare mode: every request must carry this in `x-turbochat-origin`.
     #[serde(default)]
     pub proxy_secret: Option<String>,
+    /// The address people open, for example https://chat.example.org. Passkeys are bound to it. Needs https (or http://localhost).
+    #[serde(default)]
+    pub public_url: Option<String>,
 }
 
 /// Everything the server writes lives under `data_dir`. The only file kept
@@ -35,6 +38,7 @@ impl Config {
                 host: "127.0.0.1".into(),
                 web_dir: None,
                 proxy_secret: None,
+                public_url: None,
             },
         };
         // environment overrides, same convention as the other servers
@@ -43,6 +47,7 @@ impl Config {
             c.port = p.parse().map_err(|_| "TURBOCHAT_PORT is not a number")?;
         }
         if let Ok(h) = std::env::var("TURBOCHAT_HOST") { c.host = h; }
+        if let Ok(u) = std::env::var("TURBOCHAT_PUBLIC_URL") { c.public_url = Some(u); }
         if let Some(w) = std::env::var_os("TURBOCHAT_WEB") { c.web_dir = Some(w.into()); }
         Ok(c)
     }

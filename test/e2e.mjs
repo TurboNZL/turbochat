@@ -1,0 +1,239 @@
+// End-to-end check with a real browser: virtual passkeys, a fake camera, two users, search, deletes, media, stickers.
+// Run: NODE_PATH=$(npm root -g) node test/e2e.mjs   (needs a built server: cargo build)
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright'); // resolved through NODE_PATH
+import { spawn } from 'node:child_process';
+import { readFileSync, mkdirSync, rmSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const PORT = 47971, BASE = `http://localhost:${PORT}`, DATA = '/tmp/turbochat-e2e', SHOTS = process.env.SHOTS;
+rmSync(DATA, { recursive: true, force: true }); mkdirSync(DATA, { recursive: true });
+const server = spawn('./target/debug/turbochat-server', ['run'], {
+  env: { ...process.env, TURBOCHAT_CONFIG: '/nonexistent', TURBOCHAT_DATA: DATA, TURBOCHAT_PORT: String(PORT), TURBOCHAT_PUBLIC_URL: BASE, TURBOCHAT_WEB: 'web/public' }, stdio: ['ignore', 'inherit', 'inherit'] });
+await new Promise((r) => setTimeout(r, 1500));
+
+const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const pages = [];
+const step = (m) => console.log('  ok -', m);
+async function user(name, mobile) {
+  const ctx = await browser.newContext({ viewport: mobile ? { width: 390, height: 780 } : { width: 1100, height: 700 }, deviceScaleFactor: 2, permissions: ['camera', 'microphone'], acceptDownloads: true });
+  const page = await ctx.newPage(); pages.push([name, page]);
+  page.on('pageerror', (e) => console.log(`[${name}] pageerror`, e.message));
+  page.on('console', (m) => { if (m.type() === 'error') console.log(`[${name}] console`, m.text()); });
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  return { name, ctx, page };
+}
+const api = (page, method, path, body) => page.evaluate(async ([m, p, b]) => { const r = await fetch('/api' + p, { method: m, headers: { 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, body: await r.json().catch(() => null) }; }, [method, path, body]);
+
+try {
+  // ---- first account with the setup code
+  const alice = await user('alice', false);
+  await alice.page.goto(BASE);
+  await alice.page.waitForSelector('text=First account');
+  const code = readFileSync(`${DATA}/setup-code`, 'utf8').trim();
+  await alice.page.fill('input[placeholder="Your name"]', 'Alice');
+  await alice.page.fill('input[placeholder^="Setup code"]', 'wrong');
+  await alice.page.click('text=Create account with a passkey');
+  await alice.page.waitForSelector('text=wrong setup code');
+  step('wrong setup code is refused');
+  await alice.page.fill('input[placeholder^="Setup code"]', code);
+  await alice.page.click('text=Create account with a passkey');
+  await alice.page.waitForSelector('text=New group');
+  step('first account created with a passkey, signed in');
+
+  // sign out, then in again with the passkey (discoverable)
+  await alice.page.click('button[aria-label="Settings"]');
+  await alice.page.click('text=Sign out');
+  await alice.page.waitForSelector('text=Sign in with a passkey');
+  await alice.page.click('text=Sign in with a passkey');
+  await alice.page.waitForSelector('text=New group');
+  step('signed out and back in with the passkey');
+
+  // ---- group, channels, invite
+  await alice.page.click('text=New group');
+  await alice.page.fill('dialog input', 'Home'); await alice.page.click('dialog >> text=Create');
+  await alice.page.waitForSelector('.chan.on:has-text("general")');
+  await alice.page.click('button[title="New channel"]');
+  await alice.page.fill('dialog input', 'cat photos'); await alice.page.click('dialog >> text=Create');
+  await alice.page.waitForSelector('.chan:has-text("cat-photos")');
+  step('group and a second channel created');
+  const groups = (await api(alice.page, 'GET', '/groups')).body;
+  const gid = groups[0].id;
+  const inv = (await api(alice.page, 'POST', `/groups/${gid}/invites`, { hours: 1, max_uses: 1 })).body.code;
+
+  // ---- second user joins by invite, on a phone-sized screen
+  const bob = await user('bob', true);
+  await bob.page.goto(`${BASE}/?invite=${inv}`);
+  await bob.page.fill('input[placeholder="Your name"]', 'Bob');
+  await bob.page.click('text=Create account with a passkey');
+  await bob.page.waitForSelector('.chan:has-text("general")');
+  step('second account created through an invite and joined the group');
+  assert.equal((await api(bob.page, 'POST', '/auth/register/start', { name: 'Eve', code: inv })).status, 403);
+  step('the invite cannot be used twice');
+  await alice.page.waitForSelector('.ghead:has-text("2/10")');
+  step('live update: group shows 2 members');
+
+  // ---- chat live both ways
+  await alice.page.click('.chan:has-text("general")');
+  await bob.page.click('.chan:has-text("general")');
+  await alice.page.fill('textarea', 'who wants tuna tonight?'); await alice.page.keyboard.press('Enter');
+  await bob.page.waitForSelector('.bubble:has-text("who wants tuna tonight?")');
+  await bob.page.fill('textarea', 'me! tuna pasta please'); await bob.page.keyboard.press('Enter');
+  await alice.page.waitForSelector('.bubble:has-text("tuna pasta please")');
+  step('messages arrive live in both directions');
+
+  // reply and edit
+  await bob.page.click('.bubble:has-text("who wants tuna") .text'); await bob.page.click('.actions >> text=Reply');
+  await bob.page.fill('textarea', 'also pickles'); await bob.page.keyboard.press('Enter');
+  await alice.page.waitForSelector('.quote:has-text("who wants tuna")');
+  await alice.page.click('.bubble.mine:has-text("who wants tuna") .text'); await alice.page.click('.actions >> text=Edit');
+  await alice.page.fill('dialog input', 'who wants salmon tonight?'); await alice.page.click('dialog >> text=Save');
+  await bob.page.waitForSelector('.bubble:has-text("salmon"):has-text("edited")');
+  step('reply quoting and live edit');
+
+  // ---- search
+  await alice.page.click('.pane button[aria-label="Search"]');
+  await alice.page.fill('.searchlayer input', 'salm');
+  await alice.page.waitForSelector('.hit:has-text("Bob") >> nth=0', { timeout: 1 }).catch(() => {});
+  await alice.page.waitForSelector('.hit mark:has-text("salm")');
+  await alice.page.fill('.searchlayer input', 'from:bob tuna');
+  await alice.page.waitForSelector('.hit:has-text("Bob")');
+  if (SHOTS) await alice.page.screenshot({ path: `${SHOTS}/search.png` });
+  assert.equal(await alice.page.locator('.hit').count(), 1);
+  await alice.page.fill('.searchlayer input', 'from:alice pasta');
+  await alice.page.waitForSelector('text=No matches');
+  step('search: prefix match, from: filter, and filters exclude correctly');
+  await alice.page.fill('.searchlayer input', 'from:bob tuna');
+  await alice.page.click('.hit >> nth=0');
+  await alice.page.waitForSelector('.bubble.flash');
+  step('clicking a result jumps to the message');
+
+  // ---- camera: double tap, filter, flash, photo, send as saved
+  await bob.page.click('.chan:has-text("general")').catch(() => {});
+  const box = await bob.page.locator('.msgs').boundingBox();
+  await bob.page.mouse.click(box.x + box.width / 2, box.y + 10); await bob.page.mouse.click(box.x + box.width / 2, box.y + 10);
+  await bob.page.waitForSelector('.cam .cam-view');
+  step('double tap on empty space opens the camera');
+  await bob.page.click('.filters >> text=Noir');
+  await bob.page.click('.cam-top >> text=Off'); // flash on
+  await bob.page.waitForTimeout(1200);
+  const px = await bob.page.evaluate(() => { const c = document.querySelector('.cam-view'); const g = document.createElement('canvas'); g.width = 4; g.height = 4; const x = g.getContext('2d'); x.drawImage(c, 0, 0, 4, 4); const d = x.getImageData(0, 0, 4, 4).data; return [c.width, c.height, d[0], d[1], d[2]]; });
+  assert.ok(px[0] > 100, 'canvas has video size');
+  assert.ok(Math.abs(px[2] - px[3]) < 6 && Math.abs(px[3] - px[4]) < 6, `Noir filter is greyscale (${px.slice(2)})`);
+  step(`live preview renders ${px[0]}x${px[1]} through the filter (grey)`);
+  if (SHOTS) await bob.page.screenshot({ path: `${SHOTS}/camera.png` });
+  await bob.page.locator('.shutter').dispatchEvent('pointerdown'); await bob.page.locator('.shutter').dispatchEvent('pointerup');
+  await bob.page.waitForSelector('.cam-review img');
+  await bob.page.fill('.cam-review input', 'fresh catch');
+  await bob.page.click('.cam-review >> text=Send');
+  await alice.page.click('.chan:has-text("general")').catch(() => {});
+  await alice.page.waitForSelector('img.photo');
+  await alice.page.waitForSelector('.bubble:has-text("fresh catch")');
+  const loaded = await alice.page.evaluate(() => { const i = document.querySelector('img.photo'); return i.complete && i.naturalWidth; });
+  assert.ok(loaded > 100); step(`photo sent from the camera and shown to the other user (${loaded}px wide)`);
+
+  // video: hold the shutter
+  await bob.page.mouse.click(box.x + box.width / 2, box.y + 10); await bob.page.mouse.click(box.x + box.width / 2, box.y + 10);
+  await bob.page.waitForSelector('.cam .cam-view');
+  await bob.page.waitForTimeout(800);
+  await bob.page.locator('.shutter').dispatchEvent('pointerdown');
+  await bob.page.waitForTimeout(1800);
+  await bob.page.locator('.shutter').dispatchEvent('pointerup');
+  await bob.page.waitForSelector('.cam-review video');
+  await bob.page.click('.cam-review .chip'); // saved -> 10 seconds
+  await bob.page.click('.cam-review >> text=Send');
+  await alice.page.waitForSelector('video.photo');
+  const vr = await api(alice.page, 'GET', '/channels/' + (await api(alice.page, 'GET', '/groups')).body[0].channels[0].id + '/messages');
+  const vm = vr.body.find((m) => m.kind === 'video');
+  assert.ok(vm.expires_at, 'timed video has an expiry');
+  const range = await alice.page.evaluate(async (id) => { const r = await fetch('/api/media/' + id, { headers: { Range: 'bytes=0-99' } }); return [r.status, r.headers.get('content-range')]; }, vm.media_id);
+  assert.equal(range[0], 206); step(`video recorded by holding the shutter, sent as timed; Range requests work (${range[1]})`);
+
+  // ---- view once
+  const ch = (await api(alice.page, 'GET', '/groups')).body[0].channels[0].id;
+  const blob = await bob.page.evaluate(async () => { const c = document.createElement('canvas'); c.width = 64; c.height = 64; c.getContext('2d').fillRect(0, 0, 64, 64); const b = await new Promise((r) => c.toBlob(r, 'image/png')); const r = await fetch('/api/media?kind=image', { method: 'POST', headers: { 'content-type': 'image/png' }, body: b }); return (await r.json()).id; });
+  await api(bob.page, 'POST', `/channels/${ch}/messages`, { kind: 'image', media_id: blob, mode: 'view_once', body: 'secret' });
+  await alice.page.waitForSelector('text=Tap to view photo');
+  const mid = (await api(alice.page, 'GET', `/channels/${ch}/messages`)).body.find((m) => m.view_once).id;
+  assert.equal((await api(alice.page, 'GET', '/media/' + blob)).status, 404, 'view-once media is not fetchable before opening');
+  await alice.page.click('text=Tap to view photo');
+  await alice.page.waitForSelector('dialog .once img'); await alice.page.click('dialog >> text=Close');
+  await alice.page.waitForSelector('text=Opened');
+  assert.equal((await api(alice.page, 'POST', `/messages/${mid}/open`)).status, 409);
+  step('view-once: locked until opened, opens once, second open refused');
+
+  // ---- stickers
+  await alice.page.click('button[aria-label="Stickers"]');
+  const [chooser] = await Promise.all([alice.page.waitForEvent('filechooser'), alice.page.click('.tile.add')]);
+  await chooser.setFiles({ name: 'blob.png', mimeType: 'image/png', buffer: Buffer.from(await alice.page.evaluate(() => { const c = document.createElement('canvas'); c.width = 80; c.height = 60; const x = c.getContext('2d'); x.fillStyle = '#f90'; x.fillRect(0, 0, 80, 60); return c.toDataURL('image/png').split(',')[1]; }), 'base64') });
+  await alice.page.waitForSelector('.stickers .tile:not(.add) img', { timeout: 4000 }).catch(async (e) => { throw new Error('sticker not added; toast: ' + (await alice.page.locator('.toast').allInnerTexts()).join('|')); });
+  await alice.page.click('.stickers .tile:not(.add)');
+  await bob.page.waitForSelector('img.sticker');
+  step('sticker added to the library and sent');
+
+  // ---- screenshots for the README (before the deletes below)
+  if (SHOTS) {
+    await alice.page.waitForTimeout(500);
+    await alice.page.screenshot({ path: `${SHOTS}/chat-desktop.png` });
+    await bob.page.screenshot({ path: `${SHOTS}/chat-phone.png` });
+  }
+
+  // ---- delete rules
+  const aliceMsg = (await api(alice.page, 'GET', `/channels/${ch}/messages`)).body.find((m) => m.author === 'Alice' && m.kind === 'text');
+  const bobMsg = (await api(alice.page, 'GET', `/channels/${ch}/messages`)).body.find((m) => m.author === 'Bob' && m.kind === 'text');
+  assert.equal((await api(alice.page, 'DELETE', `/messages/${bobMsg.id}?scope=everyone`)).status, 403);
+  assert.equal((await api(alice.page, 'DELETE', `/messages/${bobMsg.id}?scope=me`)).status, 200);
+  assert.ok(!(await api(alice.page, 'GET', `/channels/${ch}/messages`)).body.some((m) => m.id === bobMsg.id));
+  assert.ok((await api(bob.page, 'GET', `/channels/${ch}/messages`)).body.some((m) => m.id === bobMsg.id));
+  assert.equal((await api(alice.page, 'DELETE', `/messages/${aliceMsg.id}?scope=everyone`)).status, 200);
+  assert.ok(!(await api(bob.page, 'GET', `/channels/${ch}/messages`)).body.some((m) => m.id === aliceMsg.id));
+  step("delete rules: others' messages only for me, yours for everyone");
+  const hits = (await api(alice.page, 'GET', '/search?q=salmon')).body;
+  assert.equal(hits.length, 0); step('deleted messages leave the search index');
+
+  // ---- export and clear
+  const exp = await api(alice.page, 'GET', `/channels/${ch}/export?format=txt`).then(() => alice.page.evaluate(async (c) => (await fetch(`/api/channels/${c}/export?format=txt`)).text(), ch));
+  assert.match(exp, /Bob: /); step('export as text');
+  await api(alice.page, 'POST', `/channels/${ch}/clear`);
+  assert.equal((await api(alice.page, 'GET', `/channels/${ch}/messages`)).body.length, 0);
+  assert.ok((await api(bob.page, 'GET', `/channels/${ch}/messages`)).body.length > 0);
+  step('clear chat affects only the person who cleared it');
+
+  // ---- timed messages are swept (the video was sent with a 10 second life)
+  const gone = async () => !(await api(bob.page, 'GET', `/channels/${ch}/messages`)).body.some((m) => m.kind === 'video');
+  for (let i = 0; i < 45 && !(await gone()); i++) await bob.page.waitForTimeout(1000);
+  assert.ok(await gone(), 'timed video was removed');
+  assert.equal((await api(bob.page, 'GET', '/media/' + vm.media_id)).status, 404);
+  step('timed message and its file are removed by the sweeper');
+
+  // ---- authorisation
+  const eve = await user('eve', false); await eve.page.goto(BASE);
+  assert.equal((await api(eve.page, 'GET', `/channels/${ch}/messages`)).status, 401);
+  assert.equal((await api(eve.page, 'GET', '/media/' + blob)).status, 401);
+  step('signed-out callers get 401');
+
+  // ---- TOTP
+  await bob.page.click('button[aria-label="Settings"]').catch(async () => { await bob.page.click('.back'); await bob.page.click('button[aria-label="Settings"]'); });
+  const t = await api(bob.page, 'POST', '/me/totp/start', { username: 'bobby' });
+  assert.equal(t.status, 200);
+  const { createHmac } = await import('node:crypto');
+  const unb32 = (s) => { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = 0, v = 0; const out = []; for (const c of s) { v = (v << 5) | A.indexOf(c); bits += 5; if (bits >= 8) { out.push((v >>> (bits - 8)) & 255); bits -= 8; } } return Buffer.from(out); };
+  const totp = (secret, step) => { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(step)); const d = createHmac('sha1', unb32(secret)).update(b).digest(); const o = d[19] & 15; return String(((d.readUInt32BE(o) & 0x7fffffff) % 1000000)).padStart(6, '0'); };
+  const step0 = Math.floor(Date.now() / 30000);
+  assert.equal((await api(bob.page, 'POST', '/me/totp/finish', { code: '000000' })).status, 400);
+  assert.equal((await api(bob.page, 'POST', '/me/totp/finish', { code: totp(t.body.secret, step0) })).status, 200);
+  const e2 = await user('bobby-laptop', false); await e2.page.goto(BASE);
+  assert.equal((await api(e2.page, 'POST', '/auth/totp', { username: 'bobby', code: totp(t.body.secret, step0) })).status, 401, 'a code cannot be used twice');
+  assert.equal((await api(e2.page, 'POST', '/auth/totp', { username: 'bobby', code: totp(t.body.secret, step0 + 1) })).status, 200);
+  assert.equal((await api(e2.page, 'GET', '/me')).body.user.name, 'Bob');
+  step('TOTP: enabled with a code, sign-in by username + code works once per code');
+
+  console.log('\nALL CHECKS PASSED');
+} catch (e) {
+  console.error('\nFAILED:', e.message.split('\n')[0]); process.exitCode = 1;
+  for (const [n, p] of pages) console.error(`[${n}] page says:`, (await p.innerText('body').catch(() => '?')).replace(/\s+/g, ' ').slice(0, 300));
+} finally {
+  await browser.close(); server.kill();
+}
