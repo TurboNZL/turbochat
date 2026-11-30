@@ -4,6 +4,7 @@ mod cloudflare;
 mod config;
 mod db;
 mod media;
+mod push;
 mod setup;
 mod state;
 mod ws;
@@ -57,7 +58,7 @@ fn build_state(cfg: Config, conn: rusqlite::Connection) -> Result<S, String> {
     let users: i64 = conn.query_row("SELECT count(*) FROM users", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     let st = Arc::new(AppState {
         db: Mutex::new(conn), secure_cookie: origin.scheme() == "https", webauthn, pending: Mutex::new(HashMap::new()),
-        events: tx, limits: Mutex::new(HashMap::new()), setup_code: Mutex::new(None), cfg,
+        events: tx, limits: Mutex::new(HashMap::new()), setup_code: Mutex::new(None), vapid: push::load_or_create_key(&cfg.data_dir), online: Mutex::new(HashMap::new()), cfg,
     });
     if users == 0 {
         let code = id_token(4);
@@ -102,6 +103,8 @@ pub fn router(st: S) -> Router {
         .route("/stickers/{id}", delete(media::sticker_delete))
         .route("/media", post(media::upload).layer(DefaultBodyLimit::max(90 << 20)))
         .route("/media/{id}", get(media::serve))
+        .route("/push/key", get(push::public_key))
+        .route("/push/subscribe", post(push::subscribe).delete(push::unsubscribe))
         .route("/ws", get(ws::handler))
         .layer(DefaultBodyLimit::max(256 << 10))
         .with_state(st.clone());

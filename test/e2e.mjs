@@ -5,11 +5,13 @@ const { chromium } = createRequire(import.meta.url)('playwright'); // resolved t
 import { spawn } from 'node:child_process';
 import { readFileSync, mkdirSync, rmSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import http from 'node:http';
 
 const PORT = 47971, BASE = `http://localhost:${PORT}`, DATA = '/tmp/turbochat-e2e', SHOTS = process.env.SHOTS;
 rmSync(DATA, { recursive: true, force: true }); mkdirSync(DATA, { recursive: true });
 const server = spawn('./target/debug/turbochat-server', ['run'], {
-  env: { ...process.env, TURBOCHAT_CONFIG: '/nonexistent', TURBOCHAT_DATA: DATA, TURBOCHAT_PORT: String(PORT), TURBOCHAT_PUBLIC_URL: BASE, TURBOCHAT_WEB: 'web/public' }, stdio: ['ignore', 'inherit', 'inherit'] });
+  env: { ...process.env, TURBOCHAT_CONFIG: '/nonexistent', TURBOCHAT_DATA: DATA, TURBOCHAT_PORT: String(PORT), TURBOCHAT_PUBLIC_URL: BASE, TURBOCHAT_WEB: 'web/public', TURBOCHAT_PUSH_ALLOW_INSECURE: '1' }, stdio: ['ignore', 'inherit', 'inherit'] });
 await new Promise((r) => setTimeout(r, 1500));
 
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -229,6 +231,60 @@ try {
   assert.equal((await api(e2.page, 'POST', '/auth/totp', { username: 'bobby', code: totp(t.body.secret, step0 + 1) })).status, 200);
   assert.equal((await api(e2.page, 'GET', '/me')).body.user.name, 'Bob');
   step('TOTP: enabled with a code, sign-in by username + code works once per code');
+
+
+  // ---- push notifications: a stand-in push service receives, we decrypt with an independent implementation
+  const received = [];
+  const pushSrv = http.createServer((req, res) => { const chunks = []; req.on('data', (c) => chunks.push(c)); req.on('end', () => { received.push({ headers: req.headers, body: Buffer.concat(chunks), url: req.url }); res.writeHead(201); res.end(); }); });
+  await new Promise((r) => pushSrv.listen(47981, '127.0.0.1', r));
+  const ecdh = crypto.createECDH('prime256v1'); ecdh.generateKeys();
+  const authSecret = crypto.randomBytes(16);
+  const b64 = (b) => Buffer.from(b).toString('base64url');
+  const sub = { endpoint: 'http://127.0.0.1:47981/push/bob-device', keys: { p256dh: b64(ecdh.getPublicKey()), auth: b64(authSecret) } };
+  assert.equal((await api(bob.page, 'POST', '/push/subscribe', { endpoint: 'https://evil.example.org/x', keys: sub.keys })).status, 400);
+  assert.equal((await api(bob.page, 'POST', '/push/subscribe', sub)).status, 200);
+  const vkey = (await api(alice.page, 'GET', '/push/key')).body.key;
+  const decrypt = (body) => {
+    const salt = body.subarray(0, 16), idlen = body[20], asPub = body.subarray(21, 21 + idlen), ct = body.subarray(21 + idlen);
+    const secret = ecdh.computeSecret(asPub);
+    const ikm = Buffer.from(crypto.hkdfSync('sha256', secret, authSecret, Buffer.concat([Buffer.from('WebPush: info\0'), ecdh.getPublicKey(), asPub]), 32));
+    const cek = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16));
+    const nonce = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12));
+    const d = crypto.createDecipheriv('aes-128-gcm', cek, nonce); d.setAuthTag(ct.subarray(-16));
+    const pt = Buffer.concat([d.update(ct.subarray(0, -16)), d.final()]);
+    assert.equal(pt.at(-1), 2); return JSON.parse(pt.subarray(0, -1).toString());
+  };
+  // Bob is online (live socket): no push
+  await api(alice.page, 'POST', `/channels/${ch}/messages`, { body: 'ping while online', kind: 'text' });
+  await alice.page.waitForTimeout(1500);
+  assert.equal(received.length, 0, 'no push while the user has a live connection');
+  // Bob goes offline: push arrives
+  await bob.page.goto('about:blank'); await alice.page.waitForTimeout(800);
+  await api(alice.page, 'POST', `/channels/${ch}/messages`, { body: 'dinner at seven?', kind: 'text' });
+  for (let i = 0; i < 30 && !received.length; i++) await alice.page.waitForTimeout(200);
+  assert.equal(received.length, 1, 'one push arrived');
+  const r = received[0];
+  assert.equal(r.headers['content-encoding'], 'aes128gcm'); assert.equal(r.url, '/push/bob-device');
+  const note = decrypt(r.body);
+  assert.equal(note.title, 'Alice · #general'); assert.equal(note.body, 'dinner at seven?'); assert.match(note.url, /^\/\?channel=\d+$/);
+  const [, jwt, k] = /^vapid t=([^,]+), k=(.+)$/.exec(r.headers.authorization);
+  assert.equal(k, vkey);
+  const [h64, c64, s64] = jwt.split('.'); const pub = Buffer.from(vkey, 'base64url');
+  const jwk = { kty: 'EC', crv: 'P-256', x: b64(pub.subarray(1, 33)), y: b64(pub.subarray(33)) };
+  assert.ok(crypto.verify('sha256', Buffer.from(`${h64}.${c64}`), { key: crypto.createPublicKey({ key: jwk, format: 'jwk' }), dsaEncoding: 'ieee-p1363' }, Buffer.from(s64, 'base64url')), 'VAPID signature verifies with the published key');
+  assert.equal(JSON.parse(Buffer.from(c64, 'base64url')).aud, 'http://127.0.0.1:47981');
+  step('push: stored only for allowed services, skipped while online, delivered encrypted (decrypted independently) with a valid VAPID signature');
+  // a calls410 subscription is removed: the push service answers 410 once and is never called again
+  let calls410 = 0;
+  pushSrv.removeAllListeners('request'); pushSrv.on('request', (req, res) => { calls410++; req.resume(); res.writeHead(410); res.end(); });
+  await api(alice.page, 'POST', `/channels/${ch}/messages`, { body: 'one more', kind: 'text' });
+  for (let i = 0; i < 30 && !calls410; i++) await alice.page.waitForTimeout(200);
+  assert.equal(calls410, 1); await alice.page.waitForTimeout(500);
+  await api(alice.page, 'POST', `/channels/${ch}/messages`, { body: 'and another', kind: 'text' });
+  await alice.page.waitForTimeout(1500);
+  assert.equal(calls410, 1, 'no second call after the 410');
+  step('a 410 from the push service prunes the subscription');
+  pushSrv.close();
 
   console.log('\nALL CHECKS PASSED');
 } catch (e) {

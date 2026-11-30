@@ -1,5 +1,5 @@
 // Offline shell: static files are served from cache and refreshed in the background. The API is never cached.
-const CACHE = 'shell-v1';
+const CACHE = 'shell-v2';
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/style.css', '/icon.svg', '/js/app.js', '/js/api.js', '/js/auth.js', '/js/chat.js', '/js/camera.js', '/js/settings.js', '/js/util.js'])).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
@@ -9,5 +9,21 @@ self.addEventListener('fetch', (e) => {
     const hit = await c.match(e.request, { ignoreSearch: true });
     const net = fetch(e.request).then((r) => { if (r.ok) c.put(e.request, r.clone()); return r; }).catch(() => hit || (e.request.mode === 'navigate' ? c.match('/') : undefined));
     return hit || net;
+  }));
+});
+
+// Web Push. Every push must show a notification (iOS drops subscriptions that do not).
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data.json(); } catch { /* plain text or empty */ }
+  e.waitUntil(self.registration.showNotification(d.title || 'turbochat', { body: d.body || '', tag: d.tag, renotify: true, icon: '/icon-192.png', badge: '/icon-192.png', data: { url: d.url || '/' } }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = e.notification.data?.url || '/';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => {
+    const c = cs[0];
+    if (c) { c.postMessage({ type: 'open', url }); return c.focus(); }
+    return self.clients.openWindow(url);
   }));
 });

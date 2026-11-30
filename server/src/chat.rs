@@ -219,8 +219,14 @@ pub async fn message_create(State(st): State<S>, u: User, Path(c): Path<i64>, Js
         params![c, u.id, body, b.reply_to, expires, now(), kind, b.media_id, view_once])?;
     let id = db.last_insert_rowid();
     let m = one_message(&db, 0, id)?;
+    let cname: String = db.query_row("SELECT name FROM channels WHERE id=?1", [c], |r| r.get(0)).unwrap_or_default();
     drop(db);
     st.emit_channel(c, "message.new", m.clone());
+    let text: String = if kind == "text" { body.chars().take(140).collect() } else {
+        let what = match kind.as_str() { "image" => "photo", k => k };
+        if body.is_empty() { format!("[{what}]") } else { format!("[{what}] {}", body.chars().take(120).collect::<String>()) }
+    };
+    crate::push::notify(st.clone(), u.id, crate::push::Note { title: format!("{} · #{cname}", u.name), body: text, channel: c });
     Ok(Json(m))
 }
 

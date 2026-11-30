@@ -317,6 +317,12 @@ export function mountChat(root, me, onLogout) {
   setInterval(() => { if (S.msgs.some((m) => m.expires_at)) { S.msgs = S.msgs.filter((m) => !m.expires_at || m.expires_at > Date.now() / 1000 - 5); } }, 15000);
 
   const stop = connect(onEvent, (on) => { S.online = on; el.status.className = 'dot ' + (on ? 'ok' : 'bad'); if (on) reload().catch(() => {}); });
-  loadGroups().then(() => { const g = S.groups[0]; if (g && matchMedia('(min-width: 800px)').matches) openChannel(g, g.channels[0]); }).catch((e) => toast(e.message));
+  const openById = (id) => { const f = find(Number(id)); if (f) openChannel(f.g, f.c); };
+  navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 'open') openById(new URL(e.data.url, location.origin).searchParams.get('channel')); });
+  loadGroups().then(() => {
+    const want = new URLSearchParams(location.search).get('channel');
+    if (want) { history.replaceState(null, '', '/'); openById(want); return; }
+    const g = S.groups[0]; if (g && matchMedia('(min-width: 800px)').matches) openChannel(g, g.channels[0]);
+  }).catch((e) => toast(e.message));
   return stop;
 }

@@ -37,20 +37,22 @@ Loosely pinned to TurboNZL/turboengine (`.turboengine.json`). Reference, not dep
 - `scripts/install.sh`: one-line installer
 
 ## What exists and is tested
-`test/e2e.mjs` drives a real Chromium with virtual passkeys and a fake camera through two users: passkey sign-up with a setup code, sign-out and discoverable sign-in, invite sign-up (single use), group and channel creation, live messages, reply, edit, prefix/`from:` search and result jump, double-tap camera, WebGL filter (checked by pixel), flash button, photo and held-shutter video capture, Range requests, timed expiry swept after 10s, view-once (locked, opens once, second open 409), stickers, delete rules (others' for me only, own for everyone, index cleaned), export, clear-for-me, 401 when signed out, TOTP enable and sign-in (a code works once). One run in four failed once at a `waitForSelector` and passed on rerun; cause not found (probably the 200ms search debounce).
-Unit tests: TOTP against the RFC 6238 vector, base32, query parser, FTS quoting, dates, schema/index sync. Cloudflare provisioning: only against a local fake. Installer: syntax-checked only.
+`test/e2e.mjs` drives a real Chromium with virtual passkeys and a fake camera through two users: passkey sign-up with a setup code, sign-out and discoverable sign-in, invite sign-up (single use), group and channel creation, live messages, reply, edit, prefix/`from:` search and result jump, double-tap camera, WebGL filter (checked by pixel), flash button, photo and held-shutter video capture, Range requests, timed expiry swept after 10s, view-once (locked, opens once, second open 409), stickers, delete rules (others' for me only, own for everyone, index cleaned), export, clear-for-me, 401 when signed out, TOTP enable and sign-in (a code works once), push (disallowed endpoints refused, skipped while the user is online, delivered encrypted, decrypted by an independent Node implementation, VAPID signature verified, 410 prunes the subscription). One run in four failed once at a `waitForSelector` and passed on rerun; cause not found (probably the 200ms search debounce).
+Unit tests: RFC 8291 Appendix A push encryption vector, endpoint allowlist, TOTP against the RFC 6238 vector, base32, query parser, FTS quoting, dates, schema/index sync. Cloudflare provisioning: only against a local fake. Installer: syntax-checked only.
 
 ## Not built yet or not verified
-Push notifications; QR image for TOTP; view-once finalisation by the sweeper (5 minute window, not waited for in tests); the real iPhone/Android experience (torch, MediaRecorder mp4, iOS permission prompts, PWA install) is untested; the installer and workflows have never run for real; no end-to-end encryption (decision: server-side plaintext search).
+QR image for TOTP; per-channel mute; real push delivery (only tested against a stand-in service, never against Apple/Google/Mozilla; the service worker `push` and `notificationclick` handlers and the Settings card were not exercised in a browser); view-once finalisation by the sweeper (5 minute window, not waited for in tests); the real iPhone/Android experience (torch, MediaRecorder mp4, iOS permission prompts, PWA install) is untested; the installer and workflows have never run for real; no end-to-end encryption (decision: server-side plaintext search).
 
 ## Gotchas learned
 - webauthn-rs registers non-discoverable credentials by default: the client forces `residentKey: required`, and drops `mediation: conditional` from the login options, or username-less sign-in cannot find the passkey.
 - The user handle given at registration must be stored (`users.uuid`) or login finds nothing.
 - `Element.append(array)` stringifies the array: spread it. (Bit us twice.)
 - `.append` of an invite-joined account: registration already consumes the invite, so the client must not join again.
+- iOS drops push subscriptions whose pushes do not show a notification, so the service worker always shows one; the server skips users with a live socket instead.
 - `http://<lan ip>` is not a secure context: no passkeys, camera or PWA install. Cloudflare mode (https) or an https proxy is needed.
 
 ## Session log
 - Session 1: skeleton, schema, setup CLI, installer, placeholder client.
+- Session 4: Web Push (VAPID + RFC 8291 in Rust, curl delivery, allowlisted endpoints, online users skipped), Settings card, service worker handlers, PNG icons.
 - Session 3: accounts (passkeys, TOTP), groups/channels/messages API, WebSocket, search, media + Range, stickers, view-once/timed, export/clear, full web client with camera, e2e test.
 - Session 2: Cloudflare mode in the installer, secret-header gate, Pages Function, dark client, README with screenshots.

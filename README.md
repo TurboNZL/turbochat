@@ -40,11 +40,12 @@ Rust server, SQLite full-text search, installable dark-mode web client.
 - Stickers: add your own pictures and send them
 - Delete your own messages for everyone, delete anyone's for yourself, clear a chat for yourself, delete a channel or group, export a chat as text or JSON
 - Sign-in with passkeys only for new accounts; optional username and authenticator code (TOTP) from settings; extra passkeys for other devices
-- Installable dark-mode PWA with an offline shell
+- Push notifications (standard Web Push, encrypted end to the device) when a message arrives while the app is closed; not sent while the app is open
+- Installable dark-mode PWA with an offline shell and home-screen icons
 
 ### Not built yet
 
-Push notifications, calling, native clients, key backup of messages (there is no end-to-end encryption: the server stores plain text so it can search it), QR code image for TOTP setup (the secret and an `otpauth://` link are shown), rate limiting beyond the auth and send endpoints.
+Calling, native clients, notifications for individual channels or quiet hours, key backup of messages (there is no end-to-end encryption: the server stores plain text so it can search it), QR code image for TOTP setup (the secret and an `otpauth://` link are shown), rate limiting beyond the auth and send endpoints.
 
 ## Install the server
 
@@ -99,6 +100,10 @@ Port numbers must be unique on a machine. Change the port in `/etc/turbochat/con
 | Client folder | `TURBOCHAT_WEB` | set in LAN mode |
 
 Health check: `GET /api/health`.
+
+## Notifications
+
+Turn them on per device in Settings. Browsers only send pushes to installed apps on some platforms: on iPhone (iOS 16.4 or newer) add the app to the Home Screen first and open it from there. The server signs pushes with a key pair kept in the data folder (`vapid.key`), and only talks to the real push services (Google, Mozilla, Apple, Microsoft). Message text passes through those services encrypted, so they cannot read it.
 
 ## Passkeys need https
 

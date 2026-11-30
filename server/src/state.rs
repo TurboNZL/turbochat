@@ -44,11 +44,14 @@ pub struct AppState {
     pub events: broadcast::Sender<Event>,
     pub limits: Mutex<HashMap<String, (Instant, u32)>>,
     pub setup_code: Mutex<Option<String>>,
+    pub vapid: p256::SecretKey,
+    pub online: Mutex<HashMap<i64, u32>>,
 }
 pub type S = Arc<AppState>;
 
 impl AppState {
     pub fn db(&self) -> MutexGuard<'_, Connection> { self.db.lock().unwrap_or_else(|e| e.into_inner()) }
+    pub fn is_online(&self, user: i64) -> bool { self.online.lock().unwrap_or_else(|e| e.into_inner()).get(&user).copied().unwrap_or(0) > 0 }
     pub fn emit(&self, ev: Event) { let _ = self.events.send(ev); }
     pub fn emit_channel(&self, channel: i64, kind: &str, data: Value) {
         self.emit(Event { channel: Some(channel), group: None, user: None, json: json!({"type": kind, "data": data}).to_string() });

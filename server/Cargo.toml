@@ -18,6 +18,9 @@ webauthn-rs = { version = "0.5", features = ["danger-allow-state-serialisation",
 url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 sha2 = "0.10"
+p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
+hkdf = "0.12"
+aes-gcm = "0.10"
 hmac = "0.12"
 sha1 = "0.10"
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
