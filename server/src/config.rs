@@ -9,6 +9,9 @@ pub struct Config {
     pub port: u16,
     pub host: String,
     pub web_dir: Option<PathBuf>,
+    /// Set in Cloudflare mode: every request must carry this in `x-turbochat-origin`.
+    #[serde(default)]
+    pub proxy_secret: Option<String>,
 }
 
 /// Everything the server writes lives under `data_dir`. The only file kept
@@ -31,6 +34,7 @@ impl Config {
                 port: DEFAULT_PORT,
                 host: "127.0.0.1".into(),
                 web_dir: None,
+                proxy_secret: None,
             },
         };
         // environment overrides, same convention as the other servers
@@ -45,6 +49,22 @@ impl Config {
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         if let Some(p) = path.parent() { std::fs::create_dir_all(p)?; }
-        std::fs::write(path, toml::to_string_pretty(self).unwrap())
+        write_private(path, &toml::to_string_pretty(self).unwrap(), 0o640)
     }
+}
+
+/// Writes a file with the given mode from the first byte (no window where it is world-readable).
+pub fn write_private(path: &Path, text: &str, mode: u32) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(path)?;
+    f.write_all(text.as_bytes())
+}
+
+/// 256 random bits as hex, from the kernel.
+pub fn random_secret() -> std::io::Result<String> {
+    use std::io::Read;
+    let mut b = [0u8; 32];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut b)?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }

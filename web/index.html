@@ -3,16 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#111418">
+<meta name="theme-color" content="#0f1115">
+<meta name="color-scheme" content="dark">
 <link rel="manifest" href="/manifest.webmanifest">
 <title>turbochat</title>
-<style>
-  :root { color-scheme: light dark; --bg:#111418; --fg:#e8eaed; }
-  @media (prefers-color-scheme: light) { :root { --bg:#fff; --fg:#14171a; } }
-  body { margin:0; min-height:100dvh; display:grid; place-items:center; background:var(--bg); color:var(--fg); font:16px system-ui, sans-serif; }
-</style>
+<link rel="stylesheet" href="/style.css">
 </head>
-<body><main id="app">Connecting…</main>
+<body>
+<main>
+  <h1>turbo<span>chat</span></h1>
+  <section class="card" aria-live="polite">
+    <div class="row"><span id="dot" class="dot"></span><strong id="status">Connecting</strong></div>
+    <dl>
+      <dt>Server</dt><dd id="version">-</dd>
+      <dt>Mode</dt><dd id="mode">-</dd>
+    </dl>
+  </section>
+  <p class="hint">Sign-in and chats are not built yet.</p>
+</main>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

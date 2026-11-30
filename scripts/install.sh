@@ -7,6 +7,7 @@
 # Safe to run again: it updates the program and keeps your data and settings.
 set -euo pipefail
 
+LAN=0; for a in "$@"; do [ "$a" = "--lan" ] && LAN=1; done   # sudo bash -s -- --lan  skips Cloudflare
 REPO="TurboNZL/turbochat"; USER_NAME="turbochat"; APP_DIR="/opt/turbochat"; BIN="/usr/local/bin/turbochat-server"
 say()  { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die()  { printf '\n\033[31mStopped: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -40,12 +41,28 @@ say "3/4 Choose where the data lives"
 id "$USER_NAME" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$USER_NAME"
 if [ -f /etc/turbochat/config.toml ] && ! { : </dev/tty; } 2>/dev/null; then echo "    keeping existing settings"
 else
-  "$BIN" setup   # asks on the terminal even though this script came through a pipe
+  if [ "$LAN" = 1 ]; then "$BIN" setup --lan; else "$BIN" setup; fi   # asks on the terminal even though this script came through a pipe
 fi
 DATA_DIR="$(sed -n 's/^data_dir *= *"\(.*\)"/\1/p' /etc/turbochat/config.toml)"
 [ -n "$DATA_DIR" ] || die "setup did not save a data folder"
 mkdir -p "$DATA_DIR"; chown -R "$USER_NAME:$USER_NAME" "$DATA_DIR"
-sed -i '/^web_dir/d' /etc/turbochat/config.toml; echo "web_dir = \"$APP_DIR/web\"" >> /etc/turbochat/config.toml
+sed -i '/^web_dir/d' /etc/turbochat/config.toml
+# the Pi serves the client itself only on the LAN; in Cloudflare mode Pages serves it
+grep -q '^proxy_secret' /etc/turbochat/config.toml || echo "web_dir = \"$APP_DIR/web\"" >> /etc/turbochat/config.toml
+chown root:"$USER_NAME" /etc/turbochat/config.toml; chmod 640 /etc/turbochat/config.toml
+SECRET="$(sed -n 's/^proxy_secret *= *"\(.*\)"/\1/p' /etc/turbochat/config.toml)"
+
+if [ -n "$SECRET" ] && [ -s /etc/turbochat/tunnel-token ]; then
+  say "Cloudflare Tunnel"
+  if ! command -v cloudflared >/dev/null; then
+    case "$(uname -m)" in aarch64|arm64) CF=arm64 ;; *) CF=amd64 ;; esac
+    curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$CF.deb" -o /tmp/cloudflared.deb
+    dpkg -i /tmp/cloudflared.deb >/dev/null; rm -f /tmp/cloudflared.deb
+  fi
+  systemctl stop cloudflared 2>/dev/null || true; cloudflared service uninstall >/dev/null 2>&1 || true
+  cloudflared service install "$(cat /etc/turbochat/tunnel-token)" >/dev/null
+  echo "    tunnel service installed"
+elif [ -n "$SECRET" ]; then echo "    Cloudflare mode without a tunnel token: install the tunnel later with: sudo cloudflared service install <token>"; fi
 
 say "4/4 Service"
 cat > /etc/systemd/system/turbochat.service <<UNIT
@@ -71,6 +88,8 @@ WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload; systemctl enable turbochat >/dev/null; systemctl restart turbochat
 PORT="$(sed -n 's/^port *= *\([0-9]*\)/\1/p' /etc/turbochat/config.toml)"
-for _ in $(seq 1 30); do curl -fsS "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && ok=1 && break; sleep 1; done
+for _ in $(seq 1 30); do curl -fsS ${SECRET:+-H "x-turbochat-origin: $SECRET"} "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && ok=1 && break; sleep 1; done
 [ "${ok:-0}" = 1 ] || die "did not start: journalctl -u turbochat -n 50"
-printf '\n\033[1m\033[32mDone.\033[0m Running on 127.0.0.1:%s, data in %s\n    Point your Cloudflare tunnel at http://localhost:%s\n    Logs: journalctl -u turbochat -f\n' "$PORT" "$DATA_DIR" "$PORT"
+printf '\n\033[1m\033[32mDone.\033[0m Data in %s, port %s\n    Logs: journalctl -u turbochat -f\n' "$DATA_DIR" "$PORT"
+if [ -n "$SECRET" ]; then echo "    Cloudflare mode: finish by deploying the web folder to Pages with the ORIGIN_URL and ORIGIN_SECRET shown above"
+else for ip in $(hostname -I); do case "$ip" in *:*) ;; *) echo "    Open http://$ip:$PORT on your network" ;; esac; done; fi

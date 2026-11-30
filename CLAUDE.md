@@ -15,6 +15,7 @@ Loosely pinned to TurboNZL/turboengine (`.turboengine.json`). Reference, not dep
 | Clients | Web first (plain TypeScript/ES modules, no framework, installable PWA, must work on iOS Safari/PWA). Later: native Android, Debian (systemd user service, memory-lean, instant notifications), iOS if feasible |
 | Hosting | Client on Cloudflare Pages; `/api/*` and WebSocket proxied by a Pages Function to a `cloudflared` tunnel to the Pi. Server must reject requests lacking a secret header injected by that Function, plus per-IP rate limits, body limits, auth before work |
 | Data | One folder chosen at setup (external drive, never the SD card); config pointer in `/etc/turbochat/config.toml` |
+| Git flow | No pull requests, no auto-pr, no prebuilt-release: commit and push straight to `main` (owner's preference; recorded in turboengine) |
 | Port | 47904, `TURBOCHAT_PORT`, listens on 127.0.0.1 by default |
 | Encryption | No E2EE. Server-side plaintext with full-text search (FTS5). TLS to Cloudflare |
 | Search | Server-side full-text with `from:`, `in:`, `has:`, `before:`, `after:` filters |
@@ -27,17 +28,20 @@ Loosely pinned to TurboNZL/turboengine (`.turboengine.json`). Reference, not dep
 
 ## Repo layout
 - `server/`: Rust server (`config.rs`, `db.rs` migrations, `setup.rs` interactive storage setup, `main.rs`)
-- `web/`: placeholder PWA shell (replace with the real client)
+- `web/`: placeholder dark-only PWA shell (`index.html`, `style.css`, `app.js`, `sw.js`) and `functions/api/[[path]].js`, the Pages Function that proxies `/api` with the secret header
+- `docs/screenshots/`: README images (regenerate with Playwright against a running server when the UI changes)
 - `scripts/install.sh`: one-line installer
 
 ## What exists and is tested
 - `GET /api/health`, static client serving with index fallback, env overrides
 - Schema v1 (users, groups, members, channels, messages, per-user hidden, FTS5 kept in sync by triggers): unit tested
-- `turbochat-server setup` (data folder, port; warns if on the system disk)
-- `scripts/install.sh`: syntax-checked only, not run on a Pi
+- `turbochat-server setup [--lan]` (data folder, port, lan/cloudflare mode; warns if on the system disk; in cloudflare mode saves the tunnel token to `/etc/turbochat/tunnel-token` 0600 and generates `proxy_secret`)
+- Secret-header gate: with `proxy_secret` set, requests without `x-turbochat-origin` get 404 (tested by hand)
+- `scripts/install.sh` (`--lan` skips Cloudflare; installs cloudflared from the .deb and the tunnel service): syntax-checked only, not run on a Pi
 
 ## Not built yet
 Passkey auth, TOTP, device linking, groups/channels/messages API, WebSocket, search API, media, stickers, delete/export, the real client, Pages Function proxy + secret-header check, rate limiting, release pipeline (the installer falls back to building from source until a release asset exists).
 
 ## Session log
 - Session 1: skeleton, schema, setup CLI, installer, placeholder client.
+- Session 2: Cloudflare mode in the installer, secret-header gate, Pages Function, dark client, README with screenshots.

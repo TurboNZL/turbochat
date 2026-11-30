@@ -1,18 +1,82 @@
-# turbochat
+<h1 align="center">turbochat</h1>
 
-A small self-hosted group messenger: Rust server, SQLite with full-text search, installable web client.
+<p align="center">
+A small, fast, self-hosted group messenger.<br>
+Rust server, SQLite full-text search, installable dark-mode web client.
+</p>
 
-## Install the server (Raspberry Pi / Debian)
+<p align="center">
+  <img src="docs/screenshots/phone.png" alt="Phone view of the web client" width="240">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/desktop.png" alt="Desktop view of the web client" width="520">
+</p>
+
+<p align="center"><sub>Current state: the server and a status page. Sign-in and chat features are in progress.</sub></p>
+
+---
+
+## Overview
+
+| | |
+|---|---|
+| Server | Rust (axum), a single static binary, SQLite in WAL mode with FTS5 search |
+| Client | Plain TypeScript and ES modules, no framework, installable PWA, dark only |
+| Hosting | Raspberry Pi 5, Debian 13; client on Cloudflare Pages, API through a Cloudflare Tunnel |
+| Storage | Everything in one folder you choose, intended for an external drive |
+
+### Planned features
+
+- Groups of up to 10 members, each with multiple channels
+- Fast search across all messages with `from:`, `in:`, `has:`, `before:` and `after:` filters
+- Quick camera capture, filters, stickers, and photos or videos that can be saved, view-once or time-limited
+- Passkey sign-in, optional TOTP, and device linking by approval
+- Delete your own messages for everyone, delete others' for yourself, export any chat to a file
+
+## Install the server
+
+On a Raspberry Pi or any Debian machine:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/TurboNZL/turbochat/main/scripts/install.sh | sudo bash
 ```
-The installer asks where to keep your data (use the external drive) and sets up a systemd service listening on `127.0.0.1:47904`. Port numbers must be unique per machine; change it in `/etc/turbochat/config.toml` or with `TURBOCHAT_PORT`.
+
+For a home-network-only install, skipping every Cloudflare question:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TurboNZL/turbochat/main/scripts/install.sh | sudo bash -s -- --lan
+```
+
+The installer asks where to store data (use the external drive), whether to use Cloudflare or stay on the LAN, and then installs and starts a systemd service. Running it again updates the program and keeps your data.
+
+### Access modes
+
+| Mode | What it does |
+|---|---|
+| `lan` | Serves the client and API on `0.0.0.0:47904`. Do not forward this port from your router. |
+| `cloudflare` | Listens on `127.0.0.1` only. Installs `cloudflared` with your tunnel token. The client is served by Cloudflare Pages, and a Pages Function forwards `/api` to the tunnel with a secret header. The server answers 404 to every request without that secret. |
+
+In Cloudflare mode the installer prints two values, `ORIGIN_URL` and `ORIGIN_SECRET`. Set them on your Pages project, whose root is the `web` folder of this repository.
+
+Port numbers must be unique on a machine. Change the port in `/etc/turbochat/config.toml` or with `TURBOCHAT_PORT`.
+
+## Configuration
+
+| Setting | Environment variable | Default |
+|---|---|---|
+| Data folder | `TURBOCHAT_DATA` | chosen at setup |
+| Port | `TURBOCHAT_PORT` | `47904` |
+| Listen address | `TURBOCHAT_HOST` | `127.0.0.1` (`0.0.0.0` in LAN mode) |
+| Client folder | `TURBOCHAT_WEB` | set in LAN mode |
+
+Health check: `GET /api/health`.
 
 ## Develop
+
 ```bash
 cargo test
-TURBOCHAT_DATA=/tmp/tc TURBOCHAT_WEB=$PWD/web cargo run -p turbochat-server
+TURBOCHAT_DATA=/tmp/turbochat TURBOCHAT_WEB=$PWD/web cargo run -p turbochat-server
 ```
 
 ## License
+
 MIT
