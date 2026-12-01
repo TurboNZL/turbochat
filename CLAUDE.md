@@ -53,9 +53,13 @@ QR image for TOTP; per-channel mute; real push delivery (only tested against a s
 
 - Re-running `turbochat-server setup` used to flip a Cloudflare install to LAN mode (default answer was `lan`, `proxy_secret` dropped); it now defaults to the current data folder, port, mode and address.
 - Cloudflare Pages caches static files in browsers for 4 hours by default: `web/public/_headers` sets `no-cache`.
+- `modal()` used native `Element.append` with null children, which prints the word "null". Only real nodes go to `append`; `h()` skips nulls itself. `test/e2e.mjs` now checks dialogs for it.
+- A message that arrives while a channel's history is still loading was overwritten by the history reply (race, found by e2e). `openChannel` and `reload` merge live messages in.
+- Cloudflare setup: dashboard menu names differ between Cloudflare's own doc versions, and account-owned tokens verify at a different endpoint than user tokens, so `/user/tokens/verify` failing is not fatal. Setup runs a read-only permission preflight that names missing permissions. The by-hand path cites Cloudflare's guides.
 
 ## Session log
 - Session 1: skeleton, schema, setup CLI, installer, placeholder client.
+- Session 6: fixed "null" in dialogs and the history-load race; Cloudflare walkthrough rewritten around Cloudflare's own guides with a permission preflight (still only tested against a fake).
 - Session 5: first real deployment checked from outside (turbochat.prismalite.org via Pages and tunnel): works; setup re-run keeps its mode; `_headers` added.
 - Session 4: Web Push (VAPID + RFC 8291 in Rust, curl delivery, allowlisted endpoints, online users skipped), Settings card, service worker handlers, PNG icons.
 - Session 3: accounts (passkeys, TOTP), groups/channels/messages API, WebSocket, search, media + Range, stickers, view-once/timed, export/clear, full web client with camera, e2e test.

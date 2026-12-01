@@ -61,10 +61,17 @@ pub fn run(lan_only: bool) -> Result<(), String> {
             None => random_secret().map_err(|e| format!("no randomness: {e}"))?,
         };
         cfg.proxy_secret = Some(secret.clone());
-        println!("\nThe setup can do the Cloudflare side for you with an API token (used for this run only, never saved).");
-        println!("Create one at dash.cloudflare.com > My Profile > API Tokens > Create Token > Custom token, with:");
-        println!("  Account: Cloudflare Tunnel (Edit), Access: Apps and Policies (Edit), Access: Service Tokens (Edit), Cloudflare Pages (Edit)");
-        println!("  Zone:    DNS (Edit), Zone (Read)");
+        println!("\nThe setup can do the Cloudflare side for you with an API token. It is used for this run only and never saved.");
+        println!("Cloudflare's guide to making one: https://developers.cloudflare.com/fundamentals/api/get-started/create-token/");
+        println!("In short: dashboard > Manage Account > API Tokens (or My Profile > API Tokens) > Create Token > Create Custom Token.");
+        println!("Menu names change from time to time; look for the words, not the position. Give it these permissions, all at Edit level:");
+        println!("    Account | Cloudflare Tunnel | Edit");
+        println!("    Account | Access: Apps and Policies | Edit");
+        println!("    Account | Access: Service Tokens | Edit");
+        println!("    Account | Cloudflare Pages | Edit");
+        println!("    Zone    | DNS | Edit");
+        println!("    Zone    | Zone | Read");
+        println!("Resources: your account, and your domain's zone. Setup checks the token before it changes anything and says what is missing.");
         let api = ask("API token (blank to do the Cloudflare steps by hand)", "");
         let prev_host = existing.as_ref().and_then(|c| c.public_url.as_deref()).and_then(|u| u.strip_prefix("https://")).unwrap_or("chat.example.org").trim_end_matches('/').to_string();
         let app_host = ask("Address people will open", &prev_host);
@@ -84,14 +91,23 @@ pub fn run(lan_only: bool) -> Result<(), String> {
             println!("Service tokens last one year; run setup again to rotate it.");
         } else {
             cfg.public_url = Some(format!("https://{app_host}"));
-            println!("\nBy hand (dashboard > Zero Trust > Networks > Tunnels): create a tunnel, add a public hostname {origin_host} with service http://localhost:{port},");
-            println!("then paste its token here so the installer can run it.");
-            let token = ask("Tunnel token (blank to add it later)", "");
+            println!("\nBy hand, following Cloudflare's own guides. Names in the dashboard move around, so look for the words.\n");
+            println!("1. The tunnel. Guide: https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/");
+            println!("   Zero Trust > Networks > Tunnels (or Connectors > Cloudflare Tunnels) > Create a tunnel > Cloudflared. Name it after this machine.");
+            println!("   The page shows an install command ending in a long token: copy only that token (after `cloudflared service install`).");
+            println!("   Then add a published application / public hostname: hostname {origin_host}, service type HTTP, URL localhost:{port}.");
+            let token = ask("Paste the tunnel token (blank to add it later)", "");
             if !token.is_empty() { write_private(&tunnel_file, &token, 0o600).map_err(|e| format!("cannot save token: {e}"))?; }
-            println!("\nIn Cloudflare Pages (Settings > Variables and Secrets) set:");
-            println!("  ORIGIN_URL     = https://{origin_host}");
-            println!("  ORIGIN_SECRET  = {secret}   (as a Secret)");
-            println!("Deploy the `web` folder (functions + public) to the project. See docs/CLOUDFLARE.md in the turboengine repository for Access.");
+            println!("\n2. The website on Cloudflare Pages. Guide: https://developers.cloudflare.com/pages/get-started/direct-upload/");
+            println!("   Workers & Pages > Create > Pages > Upload assets > name the project (for example turbochat-{}).", app_host.split('.').next().unwrap_or("app"));
+            println!("   The site has a Functions folder (the /api proxy), which Cloudflare deploys with Wrangler, not drag and drop. From the `web` folder of this repository:");
+            println!("     npx wrangler pages deploy public --project-name <the project name> --branch main");
+            println!("   Project > Settings > Variables and secrets, for Production:");
+            println!("     ORIGIN_URL     = https://{origin_host}");
+            println!("     ORIGIN_SECRET  = {secret}   (type: Secret)");
+            println!("   Project > Custom domains > add {app_host}.");
+            println!("\n3. Optional lock in front of the tunnel hostname: the engine guide docs/CLOUDFLARE.md (service token + Service Auth policy).");
+            println!("   Without it the server still refuses every request that lacks ORIGIN_SECRET, so the tunnel hostname is useless on its own.");
         }
         println!("The server answers 404 to anything without the secret header, so the tunnel hostname is useless on its own.");
     } else {

@@ -73,8 +73,12 @@ export function mountChat(root, me, onLogout) {
   async function openChannel(g, c, aroundId) {
     S.group = g; S.channel = c; S.unread.delete(c.id); S.reply = null; S.atStart = false; S.jumped = !!aroundId;
     app.dataset.view = 'chat'; renderSide(); renderTitle(); renderReply();
-    S.msgs = await get(`/channels/${c.id}/messages?limit=60` + (aroundId ? `&before=${aroundId + 1}` : ''));
-    S.atStart = S.msgs.length < 60;
+    S.msgs = [];                       // messages that arrive while the history loads land here
+    const fetched = await get(`/channels/${c.id}/messages?limit=60` + (aroundId ? `&before=${aroundId + 1}` : ''));
+    if (S.channel?.id !== c.id) return; // the user moved on
+    const seen = new Set(fetched.map((m) => m.id));
+    S.msgs = aroundId ? fetched : fetched.concat(S.msgs.filter((m) => !seen.has(m.id)));
+    S.atStart = fetched.length < 60;
     renderMsgs(aroundId ? aroundId : 'end');
   }
   async function loadOlder() {
@@ -312,7 +316,16 @@ export function mountChat(root, me, onLogout) {
       renderMsgs('keep', el.msgs.scrollHeight);
     }
   }
-  async function reload() { await loadGroups(); if (S.channel) { S.msgs = await get(`/channels/${S.channel.id}/messages?limit=60`); renderMsgs('end'); } }
+  async function reload() {
+    await loadGroups();
+    if (!S.channel) return;
+    const id = S.channel.id, live = S.msgs;
+    const fetched = await get(`/channels/${id}/messages?limit=60`);
+    if (S.channel?.id !== id) return;
+    const seen = new Set(fetched.map((m) => m.id));
+    S.msgs = fetched.concat(live.filter((m) => !seen.has(m.id) && m.id > (fetched.at(-1)?.id ?? 0)));
+    renderMsgs('end');
+  }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = 'turbochat'; });
   setInterval(() => { if (S.msgs.some((m) => m.expires_at)) { S.msgs = S.msgs.filter((m) => !m.expires_at || m.expires_at > Date.now() / 1000 - 5); } }, 15000);
 

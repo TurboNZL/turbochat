@@ -42,11 +42,13 @@ export function modal({ title, body, ok = 'OK', cancel = 'Cancel', input, danger
     const field = input != null ? h('input', { type: 'text', value: input.value || '', placeholder: input.placeholder || '', maxLength: input.max || 80 }) : null;
     const dlg = h('dialog', { class: 'modal' });
     const done = (v) => { dlg.close(); dlg.remove(); resolve(v); };
-    dlg.append(
+    // Element.append turns null into the text "null", so only real nodes go in
+    dlg.append(...[
       h('h3', {}, title), body ? (typeof body === 'string' ? h('p', {}, body) : body) : null, field,
       h('div', { class: 'row end' },
         cancel ? h('button', { class: 'btn ghost', onclick: () => done(null) }, cancel) : null,
-        h('button', { class: 'btn' + (danger ? ' danger' : ''), onclick: () => done(field ? field.value.trim() : true) }, ok)));
+        h('button', { class: 'btn' + (danger ? ' danger' : ''), onclick: () => done(field ? field.value.trim() : true) }, ok)),
+    ].filter(Boolean));
     dlg.addEventListener('cancel', (e) => { e.preventDefault(); done(null); });
     dlg.addEventListener('keydown', (e) => { if (e.key === 'Enter' && field) done(field.value.trim()); });
     document.body.append(dlg); dlg.showModal(); field?.focus();

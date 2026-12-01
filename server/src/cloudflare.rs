@@ -64,17 +64,25 @@ fn step(msg: &str) { println!("  - {msg}"); }
 
 /// Creates or updates everything; safe to run again (resources are found by name; the service token secret is rotated).
 pub fn provision(cf: &Cf, app_host: &str, origin_host: &str, port: u16, origin_secret: &str, web_dir: &std::path::Path) -> Result<Provisioned, String> {
-    let who = cf.get("/user/tokens/verify").map_err(|e| format!("the API token was rejected: {e}"))?;
-    step(&format!("API token is {}", s(&who["status"])));
+    // Account-owned tokens and user tokens verify at different endpoints, so a failed verify is not fatal: the zone lookup and the
+    // permission check below say what is actually wrong.
+    if let Ok(who) = cf.get("/user/tokens/verify") { step(&format!("API token is {}", s(&who["status"]))); }
 
     // zone and account, from the hostname
-    let mut zone = None;
+    let mut zone = None; let mut last_err = None;
     for cand in suffixes(origin_host) {
-        if let Ok(z) = cf.get(&format!("/zones?name={cand}")) { if let Some(z) = first(&z) { zone = Some(z.clone()); break; } }
+        match cf.get(&format!("/zones?name={cand}")) {
+            Ok(z) => { if let Some(z) = first(&z) { zone = Some(z.clone()); break; } }
+            Err(e) => last_err = Some(e),
+        }
     }
-    let zone = zone.ok_or("no Cloudflare zone found for that hostname on this account (is the domain added to Cloudflare?)")?;
+    let zone = zone.ok_or_else(|| match last_err {
+        Some(e) => format!("Cloudflare refused the zone lookup ({e}). The token needs Zone > Zone > Read, and its Zone Resources must include your domain."),
+        None => format!("no zone for {origin_host} on this Cloudflare account. The domain has to be added to Cloudflare (Websites) first, and the token's Zone Resources must include it."),
+    })?;
     let (zid, acc) = (s(&zone["id"]), s(&zone["account"]["id"]));
-    step(&format!("zone {}", s(&zone["name"])));
+    step(&format!("zone {} (account {})", s(&zone["name"]), &acc[..acc.len().min(6)]));
+    preflight(cf, &acc, &zid)?;
 
     // 1. tunnel + ingress + DNS (docs/CLOUDFLARE.md 2.1)
     let tname = format!("turbochat-{origin_host}");
@@ -146,6 +154,24 @@ pub fn provision(cf: &Cf, app_host: &str, origin_host: &str, port: u16, origin_s
     // 4. first deploy with wrangler (needs Node; installed with apt when missing)
     deploy(&cf.token, &acc, &project, web_dir)?;
     Ok(Provisioned { tunnel_token, access_id, access_secret })
+}
+
+/// Reads one thing per permission the setup needs, so a token that lacks one is named instead of failing half way.
+fn preflight(cf: &Cf, acc: &str, zid: &str) -> Result<(), String> {
+    let checks = [
+        (format!("/accounts/{acc}/cfd_tunnel?per_page=1&is_deleted=false"), "Account > Cloudflare Tunnel"),
+        (format!("/accounts/{acc}/access/apps?per_page=1"), "Account > Access: Apps and Policies"),
+        (format!("/accounts/{acc}/access/policies?per_page=1"), "Account > Access: Apps and Policies"),
+        (format!("/accounts/{acc}/access/service_tokens?per_page=1"), "Account > Access: Service Tokens"),
+        (format!("/accounts/{acc}/pages/projects?per_page=1"), "Account > Cloudflare Pages"),
+        (format!("/zones/{zid}/dns_records?per_page=1"), "Zone > DNS"),
+    ];
+    let mut missing: Vec<&str> = vec![];
+    for (path, need) in &checks {
+        if cf.get(path).is_err() && !missing.contains(need) { missing.push(need); }
+    }
+    if missing.is_empty() { step("the token has the permissions this setup needs (read access checked; Edit is checked when it writes)"); return Ok(()); }
+    Err(format!("the token is missing: {}.\nEdit the token in the dashboard (API Tokens, the three dots, Edit), add those permissions at Edit level, and run setup again. The account must be set to your account and the zone to your domain.", missing.join(", ")))
 }
 
 fn upsert_cname(cf: &Cf, zid: &str, name: &str, content: &str) -> Result<(), String> {
