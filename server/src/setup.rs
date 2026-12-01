@@ -56,7 +56,7 @@ pub fn run(lan_only: bool) -> Result<(), String> {
     let tunnel_file = dir.join("tunnel-token");
 
     if mode.to_lowercase().starts_with('c') {
-        let secret = match existing.and_then(|c| c.proxy_secret) {
+        let secret = match existing.as_ref().and_then(|c| c.proxy_secret.clone()) {
             Some(s) => s,
             None => random_secret().map_err(|e| format!("no randomness: {e}"))?,
         };
