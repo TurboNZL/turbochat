@@ -51,8 +51,12 @@ QR image for TOTP; per-channel mute; real push delivery (only tested against a s
 - iOS drops push subscriptions whose pushes do not show a notification, so the service worker always shows one; the server skips users with a live socket instead.
 - `http://<lan ip>` is not a secure context: no passkeys, camera or PWA install. Cloudflare mode (https) or an https proxy is needed.
 
+- Re-running `turbochat-server setup` used to flip a Cloudflare install to LAN mode (default answer was `lan`, `proxy_secret` dropped); it now defaults to the current data folder, port, mode and address.
+- Cloudflare Pages caches static files in browsers for 4 hours by default: `web/public/_headers` sets `no-cache`.
+
 ## Session log
 - Session 1: skeleton, schema, setup CLI, installer, placeholder client.
+- Session 5: first real deployment checked from outside (turbochat.prismalite.org via Pages and tunnel): works; setup re-run keeps its mode; `_headers` added.
 - Session 4: Web Push (VAPID + RFC 8291 in Rust, curl delivery, allowlisted endpoints, online users skipped), Settings card, service worker handlers, PNG icons.
 - Session 3: accounts (passkeys, TOTP), groups/channels/messages API, WebSocket, search, media + Range, stickers, view-once/timed, export/clear, full web client with camera, e2e test.
 - Session 2: Cloudflare mode in the installer, secret-header gate, Pages Function, dark client, README with screenshots.

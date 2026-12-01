@@ -27,27 +27,30 @@ fn dev(p: &Path) -> Option<u64> {
 /// `lan_only` (the `--lan` flag) skips the Cloudflare questions.
 pub fn run(lan_only: bool) -> Result<(), String> {
     println!("turbochat setup\n");
+    let existing = std::fs::read_to_string(config_path()).ok().and_then(|s| toml::from_str::<Config>(&s).ok());
     println!("All data (database, media, logs, backups) is kept in ONE folder.");
     println!("Pick a folder on your external drive, not the SD card.\n");
-    let mut data: PathBuf = ask("Data folder", "/mnt/data/turbochat").into();
+    let default_data = existing.as_ref().map(|c| c.data_dir.display().to_string()).unwrap_or_else(|| "/mnt/data/turbochat".into());
+    let mut data: PathBuf = ask("Data folder", &default_data).into();
     if !data.is_absolute() { return Err("the data folder must be a full path".into()); }
     if dev(&data) == dev(Path::new("/")) {
         println!("\nWARNING: that folder is on the same disk as the operating system (the SD card on a Pi).");
         if !ask("Use it anyway? (y/N)", "N").to_lowercase().starts_with('y') {
-            data = ask("Data folder", "/mnt/data/turbochat").into();
+            data = ask("Data folder", &default_data).into();
         }
     }
-    let port: u16 = ask("Port", &DEFAULT_PORT.to_string()).parse().map_err(|_| "port must be a number")?;
+    let port: u16 = ask("Port", &existing.as_ref().map(|c| c.port).unwrap_or(DEFAULT_PORT).to_string()).parse().map_err(|_| "port must be a number")?;
     std::fs::create_dir_all(&data).map_err(|e| format!("cannot create {}: {e}", data.display()))?;
 
     let path = config_path();
-    let existing = std::fs::read_to_string(&path).ok().and_then(|s| toml::from_str::<Config>(&s).ok());
     let mut cfg = Config { data_dir: data.clone(), port, host: "127.0.0.1".into(), web_dir: None, proxy_secret: None, public_url: None };
 
     println!("\nHow will people reach this server?");
     println!("  cloudflare  through a Cloudflare Tunnel and a Pages site (reachable from anywhere)");
     println!("  lan         only on your home network (no Cloudflare, no account needed)");
-    let mode = if lan_only { "lan".to_string() } else { ask("Mode (cloudflare/lan)", "lan") };
+    // running setup again keeps the current mode unless you change it
+    let current = if existing.as_ref().and_then(|c| c.proxy_secret.as_ref()).is_some() { "cloudflare" } else { "lan" };
+    let mode = if lan_only { "lan".to_string() } else { ask("Mode (cloudflare/lan)", current) };
     let dir = path.parent().unwrap_or(Path::new("/etc/turbochat")).to_path_buf();
     std::fs::create_dir_all(&dir).ok();
     let tunnel_file = dir.join("tunnel-token");
@@ -63,7 +66,8 @@ pub fn run(lan_only: bool) -> Result<(), String> {
         println!("  Account: Cloudflare Tunnel (Edit), Access: Apps and Policies (Edit), Access: Service Tokens (Edit), Cloudflare Pages (Edit)");
         println!("  Zone:    DNS (Edit), Zone (Read)");
         let api = ask("API token (blank to do the Cloudflare steps by hand)", "");
-        let app_host = ask("Address people will open", "chat.example.org");
+        let prev_host = existing.as_ref().and_then(|c| c.public_url.as_deref()).and_then(|u| u.strip_prefix("https://")).unwrap_or("chat.example.org").trim_end_matches('/').to_string();
+        let app_host = ask("Address people will open", &prev_host);
         let mut labels = app_host.splitn(2, '.');
         let (a, b) = (labels.next().unwrap_or("chat"), labels.next().unwrap_or("example.org"));
         let origin_host = ask("Hidden hostname for the tunnel", &format!("{a}-origin.{b}"));

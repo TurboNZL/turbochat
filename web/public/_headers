@@ -1,0 +1,5 @@
+# Pages caches static files in browsers for 4 hours by default, which delays updates. Always revalidate (cheap, uses ETags).
+/*
+  Cache-Control: no-cache
+/icon-*.png
+  Cache-Control: public, max-age=86400
