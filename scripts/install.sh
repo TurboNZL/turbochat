@@ -54,15 +54,35 @@ SECRET="$(sed -n 's/^proxy_secret *= *"\(.*\)"/\1/p' /etc/turbochat/config.toml)
 
 if [ -n "$SECRET" ] && [ -s /etc/turbochat/tunnel-token ]; then
   say "Cloudflare Tunnel"
+  # The program is installed if missing, but any tunnel service this machine already runs (the standard `cloudflared` service, other
+  # apps' tunnels) is never stopped, replaced or edited. This app's tunnel gets its own service, `turbochat-tunnel`.
   if ! command -v cloudflared >/dev/null; then
     case "$(uname -m)" in aarch64|arm64) CF=arm64 ;; *) CF=amd64 ;; esac
     curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$CF.deb" -o /tmp/cloudflared.deb
     dpkg -i /tmp/cloudflared.deb >/dev/null; rm -f /tmp/cloudflared.deb
   fi
-  systemctl stop cloudflared 2>/dev/null || true; cloudflared service uninstall >/dev/null 2>&1 || true
-  cloudflared service install "$(cat /etc/turbochat/tunnel-token)" >/dev/null
-  echo "    tunnel service installed"
-elif [ -n "$SECRET" ]; then echo "    Cloudflare mode without a tunnel token: install the tunnel later with: sudo cloudflared service install <token>"; fi
+  if systemctl list-unit-files cloudflared.service 2>/dev/null | grep -q cloudflared; then echo "    found an existing cloudflared service: leaving it exactly as it is"; fi
+  ( umask 077; printf 'TUNNEL_TOKEN=%s\n' "$(cat /etc/turbochat/tunnel-token)" > /etc/turbochat/tunnel.env )
+  chmod 600 /etc/turbochat/tunnel.env
+  cat > /etc/systemd/system/turbochat-tunnel.service <<UNIT
+[Unit]
+Description=turbochat Cloudflare tunnel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/turbochat/tunnel.env
+ExecStart=$(command -v cloudflared) --no-autoupdate tunnel run
+Restart=always
+RestartSec=5
+DynamicUser=yes
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload; systemctl enable turbochat-tunnel >/dev/null; systemctl restart turbochat-tunnel
+  echo "    tunnel service installed as turbochat-tunnel"
+elif [ -n "$SECRET" ]; then echo "    Cloudflare mode without a tunnel token: install the tunnel later with: a service of its own that runs: cloudflared tunnel run --token <token>"; fi
 
 say "4/4 Service"
 cat > /etc/systemd/system/turbochat.service <<UNIT

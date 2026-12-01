@@ -56,9 +56,11 @@ QR image for TOTP; per-channel mute; real push delivery (only tested against a s
 - `modal()` used native `Element.append` with null children, which prints the word "null". Only real nodes go to `append`; `h()` skips nulls itself. `test/e2e.mjs` now checks dialogs for it.
 - A message that arrives while a channel's history is still loading was overwritten by the history reply (race, found by e2e). `openChannel` and `reload` merge live messages in.
 - Cloudflare setup: dashboard menu names differ between Cloudflare's own doc versions, and account-owned tokens verify at a different endpoint than user tokens, so `/user/tokens/verify` failing is not fatal. Setup runs a read-only permission preflight that names missing permissions. The by-hand path cites Cloudflare's guides.
+- **Never touch the machine's existing `cloudflared` service.** The installer once ran `cloudflared service uninstall` then `install` with this app's token, which replaced the tunnel the owner's other apps (same Pi) were using and took them down. This app's tunnel is its own unit, `turbochat-tunnel`, with the token in `/etc/turbochat/tunnel.env` (0600). Any step that would stop, replace or edit shared system services must be avoided or confirmed first.
 
 ## Session log
 - Session 1: skeleton, schema, setup CLI, installer, placeholder client.
+- Session 7: installer no longer replaces the shared cloudflared service (it did, and took down other apps' tunnels).
 - Session 6: fixed "null" in dialogs and the history-load race; Cloudflare walkthrough rewritten around Cloudflare's own guides with a permission preflight (still only tested against a fake).
 - Session 5: first real deployment checked from outside (turbochat.prismalite.org via Pages and tunnel): works; setup re-run keeps its mode; `_headers` added.
 - Session 4: Web Push (VAPID + RFC 8291 in Rust, curl delivery, allowlisted endpoints, online users skipped), Settings card, service worker handlers, PNG icons.
