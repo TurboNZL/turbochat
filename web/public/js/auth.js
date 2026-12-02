@@ -9,7 +9,17 @@ export function showAuth(root, { needsSetup, onDone }) {
   const wrap = h('div', { class: 'auth' });
   clear(root).append(wrap);
 
-  const fail = (e) => { msg.textContent = e?.name === 'NotAllowedError' ? 'Cancelled.' : e?.message || 'Something went wrong'; };
+  // iOS browsers other than Safari, and in-app browsers, are web views that often refuse passkeys
+  // outright; the error is the same NotAllowedError as a real cancel, so say what to try instead.
+  const ua = navigator.userAgent;
+  const iOS = /iPhone|iPad|iPod/.test(ua);
+  const inApp = /Snapchat|Instagram|FBAN|FBAV|Line\/|TikTok|musical_ly|GSA\/|; wv\)/i.test(ua);
+  const iosOther = iOS && /CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo/.test(ua);
+  const limited = inApp || iosOther;
+  const fail = (e) => {
+    if (e?.name === 'NotAllowedError') msg.textContent = limited ? 'This browser blocked the passkey request. Open this page in Safari (Share, Open in Safari) and try again.' : 'Cancelled, or the passkey request was blocked. Try again.';
+    else msg.textContent = e?.message || 'Something went wrong';
+  };
   // creating an account with an invite already joins the group, so drop the code from the address
   const run = (fn) => async () => { msg.textContent = ''; try { await fn(); history.replaceState(null, '', '/'); onDone(); } catch (e) { fail(e); } };
 
@@ -30,7 +40,8 @@ export function showAuth(root, { needsSetup, onDone }) {
       form = h('div', {}, h('p', { class: 'muted' }, needsSetup ? 'No accounts exist yet. The setup code is printed in the server log and saved in the data folder.' : 'Accounts are created with an invite code and a passkey.'),
         n, c, h('button', { class: 'btn big', onclick: run(() => registerPasskey(n.value, c.value)) }, 'Create account with a passkey'));
     }
-    clear(wrap).append(h('h1', { class: 'logo' }, 'turbo', h('span', {}, 'chat')), tabs, form, msg);
+    const note = limited ? h('p', { class: 'muted' }, 'Passkeys may not work in this browser. If sign-up or sign-in fails, open this page in Safari.') : null;
+    clear(wrap).append(h('h1', { class: 'logo' }, 'turbo', h('span', {}, 'chat')), tabs, form, ...(note ? [note] : []), msg);
   }
   paint();
 }
