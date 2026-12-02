@@ -160,13 +160,16 @@ pub fn provision(cf: &Cf, app_host: &str, origin_host: &str, port: u16, origin_s
 /// The repository the site is built from (a fork can set TURBOCHAT_REPO=owner/name).
 pub fn repo() -> String { std::env::var("TURBOCHAT_REPO").unwrap_or_else(|_| "TurboNZL/turbochat".into()) }
 
+/// Stamps the commit id into the client so the sign-in screen can show which copy of the site is loaded.
+const BUILD_COMMAND: &str = "sed -i \"s/__BUILD__/$(printf '%.7s' \"$CF_PAGES_COMMIT_SHA\")/\" public/js/version.js";
+
 /// Request body that makes Pages build the site from the repository: root `web`, no build step, output `public`.
 pub fn git_source_body(repo: &str) -> Value {
     let (owner, name) = repo.split_once('/').unwrap_or(("", repo));
     json!({
         "source": {"type": "github", "config": {"owner": owner, "repo_name": name, "production_branch": "main",
             "production_deployments_enabled": true, "preview_deployment_setting": "none", "pr_comments_enabled": false}},
-        "build_config": {"root_dir": "web", "build_command": "", "destination_dir": "public"}})
+        "build_config": {"root_dir": "web", "build_command": BUILD_COMMAND, "destination_dir": "public"}})
 }
 
 /// Connects the Pages project to the GitHub repository so every push to main updates the site. Not fatal: Cloudflare only accepts
@@ -175,7 +178,14 @@ pub fn git_source_body(repo: &str) -> Value {
 fn connect_git(cf: &Cf, acc: &str, project: &str) {
     let path = format!("/accounts/{acc}/pages/projects/{project}");
     if let Ok(p) = cf.get(&path) {
-        if !s(&p["source"]["type"]).is_empty() { step("Pages project already builds from a git repository"); return; }
+        if !s(&p["source"]["type"]).is_empty() {
+            // keep the build settings current (the build command was added later), without touching the repository link
+            match cf.call("PATCH", &path, Some(json!({"build_config": git_source_body(&repo())["build_config"]}))) {
+                Ok(_) => step("Pages project already builds from a git repository; build settings updated"),
+                Err(e) => println!("  ! Pages project builds from git, but its build settings were not updated: {e}"),
+            }
+            return;
+        }
     }
     let repo = repo();
     match cf.call("PATCH", &path, Some(git_source_body(&repo))) {
@@ -235,7 +245,7 @@ mod tests {
     #[test] fn git_body_uses_web_root_and_public_output() {
         let b = git_source_body("alice/chat");
         assert_eq!(b["source"]["config"]["owner"], "alice"); assert_eq!(b["source"]["config"]["repo_name"], "chat");
-        assert_eq!(b["build_config"]["root_dir"], "web"); assert_eq!(b["build_config"]["destination_dir"], "public"); assert_eq!(b["build_config"]["build_command"], "");
+        assert_eq!(b["build_config"]["root_dir"], "web"); assert_eq!(b["build_config"]["destination_dir"], "public"); assert!(b["build_config"]["build_command"].as_str().unwrap().contains("CF_PAGES_COMMIT_SHA"));
     }
     #[test] fn zone_candidates() { assert_eq!(suffixes("a.b.example.org"), ["a.b.example.org", "b.example.org", "example.org"]); }
 }

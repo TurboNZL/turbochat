@@ -1,6 +1,7 @@
 // Signed-out screens: passkey sign-in, username + code, create account.
 import { post, registerPasskey, loginPasskey } from './api.js';
 import { h, clear, toast } from './util.js';
+import { BUILD } from './version.js';
 
 export function showAuth(root, { needsSetup, version, onDone }) {
   const params = new URLSearchParams(location.search);
@@ -41,7 +42,7 @@ export function showAuth(root, { needsSetup, version, onDone }) {
         n, c, h('button', { class: 'btn big', onclick: run(() => registerPasskey(n.value, c.value)) }, 'Create account with a passkey'));
     }
     const note = limited ? h('p', { class: 'muted' }, 'Passkeys may not work in this browser. If sign-up or sign-in fails, open this page in Safari.') : null;
-    clear(wrap).append(h('h1', { class: 'logo' }, 'turbo', h('span', {}, 'chat')), tabs, form, ...(note ? [note] : []), msg, ...(version ? [h('span', { class: 'ver' }, 'v' + version)] : []));
+    clear(wrap).append(h('h1', { class: 'logo' }, 'turbo', h('span', {}, 'chat')), tabs, form, ...(note ? [note] : []), msg, ...(version ? [h('span', { class: 'ver' }, 'v' + version + (BUILD.startsWith('__') ? '' : ' · site ' + BUILD))] : []));
   }
   paint();
 }

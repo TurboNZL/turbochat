@@ -3,11 +3,13 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/TurboNZL/turbochat/main/scripts/install.sh | sudo bash
 #
+# Later, to update to the newest release without any questions:  sudo turbochat-update
+#
 # It asks where to keep the data (put it on the external drive), then installs a systemd service.
 # Safe to run again: it updates the program and keeps your data and settings.
 set -euo pipefail
 
-LAN=0; for a in "$@"; do [ "$a" = "--lan" ] && LAN=1; done   # sudo bash -s -- --lan  skips Cloudflare
+LAN=0; UPDATE=0; for a in "$@"; do [ "$a" = "--lan" ] && LAN=1; [ "$a" = "--update" ] && UPDATE=1; done   # sudo bash -s -- --lan  skips Cloudflare
 REPO="TurboNZL/turbochat"; USER_NAME="turbochat"; APP_DIR="/opt/turbochat"; BIN="/usr/local/bin/turbochat-server"
 say()  { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die()  { printf '\n\033[31mStopped: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -39,7 +41,7 @@ fi
 
 say "3/4 Choose where the data lives"
 id "$USER_NAME" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$USER_NAME"
-if [ -f /etc/turbochat/config.toml ] && ! { : </dev/tty; } 2>/dev/null; then echo "    keeping existing settings"
+if [ -f /etc/turbochat/config.toml ] && { [ "$UPDATE" = 1 ] || ! { : </dev/tty; } 2>/dev/null; }; then echo "    keeping existing settings"
 else
   if [ "$LAN" = 1 ]; then "$BIN" setup --lan; else "$BIN" setup; fi   # asks on the terminal even though this script came through a pipe
 fi
@@ -85,6 +87,7 @@ UNIT
 elif [ -n "$SECRET" ]; then echo "    Cloudflare mode without a tunnel token: install the tunnel later with: a service of its own that runs: cloudflared tunnel run --token <token>"; fi
 
 say "4/4 Service"
+printf '#!/bin/sh\nexec sh -c '"'"'curl -fsSL https://raw.githubusercontent.com/%s/main/scripts/install.sh | bash -s -- --update'"'"'\n' "$REPO" > /usr/local/bin/turbochat-update; chmod 755 /usr/local/bin/turbochat-update
 cat > /etc/systemd/system/turbochat.service <<UNIT
 [Unit]
 Description=turbochat server
@@ -111,7 +114,6 @@ PORT="$(sed -n 's/^port *= *\([0-9]*\)/\1/p' /etc/turbochat/config.toml)"
 for _ in $(seq 1 30); do curl -fsS ${SECRET:+-H "x-turbochat-origin: $SECRET"} "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 && ok=1 && break; sleep 1; done
 [ "${ok:-0}" = 1 ] || die "did not start: journalctl -u turbochat -n 50"
 printf '\n\033[1m\033[32mDone.\033[0m Data in %s, port %s\n    Logs: journalctl -u turbochat -f\n' "$DATA_DIR" "$PORT"
-[ -s "$DATA_DIR/setup-code" ] && printf '\n    First account: open the address and use the setup code  \033[1m%s\033[0m\n' "$(cat "$DATA_DIR/setup-code")"
 [ -s "$DATA_DIR/setup-code" ] && printf '\n    First account: open the address and use the setup code  \033[1m%s\033[0m\n' "$(cat "$DATA_DIR/setup-code")"
 if [ -n "$SECRET" ]; then echo "    Cloudflare mode: finish by deploying the web folder to Pages with the ORIGIN_URL and ORIGIN_SECRET shown above"
 else for ip in $(hostname -I); do case "$ip" in *:*) ;; *) echo "    Open http://$ip:$PORT on your network" ;; esac; done; fi
