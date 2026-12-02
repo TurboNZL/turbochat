@@ -2,7 +2,7 @@
 import { post, registerPasskey, loginPasskey } from './api.js';
 import { h, clear, toast } from './util.js';
 
-export function showAuth(root, { needsSetup, onDone }) {
+export function showAuth(root, { needsSetup, version, onDone }) {
   const params = new URLSearchParams(location.search);
   let tab = needsSetup || params.get('invite') ? 'create' : 'passkey';
   const msg = h('p', { class: 'error' });
@@ -41,7 +41,7 @@ export function showAuth(root, { needsSetup, onDone }) {
         n, c, h('button', { class: 'btn big', onclick: run(() => registerPasskey(n.value, c.value)) }, 'Create account with a passkey'));
     }
     const note = limited ? h('p', { class: 'muted' }, 'Passkeys may not work in this browser. If sign-up or sign-in fails, open this page in Safari.') : null;
-    clear(wrap).append(h('h1', { class: 'logo' }, 'turbo', h('span', {}, 'chat')), tabs, form, ...(note ? [note] : []), msg);
+    clear(wrap).append(h('h1', { class: 'logo' }, 'turbo', h('span', {}, 'chat')), tabs, form, ...(note ? [note] : []), msg, ...(version ? [h('span', { class: 'ver' }, 'v' + version)] : []));
   }
   paint();
 }

@@ -105,3 +105,5 @@ mark { background: #6c8cff44; color: var(--fg); border-radius: 3px; }
   .app { grid-template-columns: 1fr; } .side, .pane { grid-column: 1; grid-row: 1; }
   .app[data-view="list"] .pane, .app[data-view="chat"] .side { display: none; } .back { display: block; }
 }
+
+.ver { position: fixed; right: calc(var(--safe-r, 0px) + 12px); bottom: calc(var(--safe-b, 0px) + 8px); font-size: 12px; color: var(--muted, #888); opacity: .7; user-select: all; }

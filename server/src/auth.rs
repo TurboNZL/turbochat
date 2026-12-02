@@ -58,10 +58,10 @@ pub fn valid_name(n: &str) -> bool { let n = n.trim(); !n.is_empty() && n.chars(
 pub async fn me(State(st): State<S>, MaybeUser(user): MaybeUser) -> R {
     let db = st.db();
     let users: i64 = db.query_row("SELECT count(*) FROM users", [], |r| r.get(0))?;
-    let Some(u) = user else { return Ok(Json(json!({ "user": null, "needs_setup": users == 0 }))) };
+    let Some(u) = user else { return Ok(Json(json!({ "user": null, "needs_setup": users == 0, "version": env!("CARGO_PKG_VERSION") }))) };
     let (totp, passkeys): (i64, i64) = db.query_row(
         "SELECT totp_enabled, (SELECT count(*) FROM passkeys WHERE user_id=users.id) FROM users WHERE id=?1", [u.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
-    Ok(Json(json!({ "user": { "id": u.id, "name": u.name, "username": u.username, "owner": u.is_owner, "totp": totp == 1, "passkeys": passkeys }, "needs_setup": false })))
+    Ok(Json(json!({ "user": { "id": u.id, "name": u.name, "username": u.username, "owner": u.is_owner, "totp": totp == 1, "passkeys": passkeys }, "needs_setup": false, "version": env!("CARGO_PKG_VERSION") })))
 }
 
 // ---------- registration (the only way to make an account)

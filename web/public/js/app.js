@@ -10,7 +10,7 @@ async function boot() {
   stop?.(); stop = null;
   let info;
   try { info = await get('/me'); } catch { root.textContent = 'Server unreachable. Retrying…'; setTimeout(boot, 3000); return; }
-  if (!info.user) { showAuth(root, { needsSetup: info.needs_setup, onDone: boot }); return; }
+  if (!info.user) { showAuth(root, { needsSetup: info.needs_setup, version: info.version, onDone: boot }); return; }
   const code = new URLSearchParams(location.search).get('invite');
   if (code) { try { await post('/invites/join', { code }); toast('Joined the group'); } catch (e) { toast(e.message); } history.replaceState(null, '', '/'); }
   stop = mountChat(root, info.user, boot);
