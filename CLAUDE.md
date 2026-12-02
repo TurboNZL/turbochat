@@ -60,7 +60,7 @@ QR image for TOTP; per-channel mute; real push delivery (only tested against a s
 
 ## Session log
 - Session 1: skeleton, schema, setup CLI, installer, placeholder client.
-- Session 7: installer no longer replaces the shared cloudflared service (it did, and took down other apps' tunnels).
+- Session 7 (see HANDOFF.md for open items): installer no longer replaces the shared cloudflared service (it did, and took down other apps' tunnels).
 - Session 6: fixed "null" in dialogs and the history-load race; Cloudflare walkthrough rewritten around Cloudflare's own guides with a permission preflight (still only tested against a fake).
 - Session 5: first real deployment checked from outside (turbochat.prismalite.org via Pages and tunnel): works; setup re-run keeps its mode; `_headers` added.
 - Session 4: Web Push (VAPID + RFC 8291 in Rust, curl delivery, allowlisted endpoints, online users skipped), Settings card, service worker handlers, PNG icons.
