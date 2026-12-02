@@ -19,7 +19,7 @@ A live instance (Cloudflare mode, server 2026.12.2) was exercised from a headles
 - Real camera and torch, MediaRecorder output on phones, iOS permission prompts, iOS PWA install.
 - Installer on a clean machine, and the dedicated `turbochat-tunnel` unit on a machine that already runs another `cloudflared` service (restore steps are in the session notes, not here).
 - Cloudflare provisioning against the real API (only a local fake).
-- GitHub workflows (`build.yml`, `pages.yml`) on GitHub.
+- GitHub workflows (`build.yml`) on GitHub.
 - View-once finalisation after the 5 minute window.
 - Live updates through Cloudflare's WebSocket path from a second device.
 

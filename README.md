@@ -81,12 +81,10 @@ The installer then does everything in the engine's `docs/CLOUDFLARE.md` that app
 
 1. Creates the tunnel, routes the hidden hostname to the server and creates its DNS record.
 2. Creates an Access service token, a Service Auth policy that selects it, and the Access application on the hidden hostname.
-3. Creates the Pages project with `ORIGIN_URL`, `ORIGIN_SECRET` and the service token as variables, attaches your domain and creates its DNS record.
-4. Uploads the site with `wrangler` (installs Node if needed) and installs the tunnel service on the Pi.
+3. Creates the Pages project with `ORIGIN_URL`, `ORIGIN_SECRET` and the service token as variables, attaches your domain and creates its DNS record, and connects it to this repository so every push to `main` rebuilds the site (root `web`, output `public`, no build command). Cloudflare only allows that after its GitHub app has been authorised for the repository once; if it is not, setup prints the steps and carries on.
+4. Uploads the site once with `wrangler` (installs Node if needed) and installs the tunnel service on the Pi.
 
 Running it again updates what exists and rotates the service token secret. Leaving the token blank walks you through the same steps by hand.
-
-To have every push to `main` update the site, set the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` and the repository variable `PAGES_PROJECT`.
 
 Port numbers must be unique on a machine. Change the port in `/etc/turbochat/config.toml` or with `TURBOCHAT_PORT`.
 

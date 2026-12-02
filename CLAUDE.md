@@ -30,7 +30,7 @@ Loosely pinned to TurboNZL/turboengine (`.turboengine.json`). Reference, not dep
 - `server/`: Rust server (`config.rs`, `db.rs` migrations, `setup.rs` interactive storage setup, `main.rs`)
 - `web/public/`: placeholder dark-only PWA shell; `web/functions/api/[[path]].js`: the Pages Function that proxies `/api` with the secret header and the Access service token
 - `server/src/cloudflare.rs`: provisioning through the Cloudflare API (tunnel, DNS, Access, Pages, deploy) following engine `docs/CLOUDFLARE.md`
-- `.github/workflows/build.yml` (versioned builds + release), `pages.yml` (site deploy on push to main)
+- `.github/workflows/build.yml` (versioned builds + release); the site is built by Cloudflare Pages itself from this repo (root `web`, output `public`), connected by `setup` or in the dashboard
 - `docs/screenshots/`: README images (regenerate with Playwright against a running server when the UI changes)
 - Cloudflare provisioning: tested only against a local fake of the API (`TURBOCHAT_CF_API` overrides the base URL), never against real Cloudflare. Endpoint shapes were checked against Cloudflare's docs. Policy is an account-level `non_identity` policy with a `service_token` rule
 - Workflows: YAML-valid, reuse script unit tested; never run on GitHub

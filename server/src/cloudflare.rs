@@ -134,6 +134,7 @@ pub fn provision(cf: &Cf, app_host: &str, origin_host: &str, port: u16, origin_s
         cf.call("POST", &format!("/accounts/{acc}/pages/projects"), Some(json!({"name": project, "production_branch": "main"})))?;
         step(&format!("Pages project {project} created"));
     } else { step(&format!("Pages project {project} exists")); }
+    connect_git(cf, &acc, &project);
     let origin_url = format!("https://{origin_host}");
     cf.call("PATCH", &format!("/accounts/{acc}/pages/projects/{project}"), Some(json!({"deployment_configs": {"production": {"env_vars": {
         "ORIGIN_URL": {"type": "plain_text", "value": origin_url},
@@ -154,6 +155,38 @@ pub fn provision(cf: &Cf, app_host: &str, origin_host: &str, port: u16, origin_s
     // 4. first deploy with wrangler (needs Node; installed with apt when missing)
     deploy(&cf.token, &acc, &project, web_dir)?;
     Ok(Provisioned { tunnel_token, access_id, access_secret })
+}
+
+/// The repository the site is built from (a fork can set TURBOCHAT_REPO=owner/name).
+pub fn repo() -> String { std::env::var("TURBOCHAT_REPO").unwrap_or_else(|_| "TurboNZL/turbochat".into()) }
+
+/// Request body that makes Pages build the site from the repository: root `web`, no build step, output `public`.
+pub fn git_source_body(repo: &str) -> Value {
+    let (owner, name) = repo.split_once('/').unwrap_or(("", repo));
+    json!({
+        "source": {"type": "github", "config": {"owner": owner, "repo_name": name, "production_branch": "main",
+            "production_deployments_enabled": true, "preview_deployment_setting": "none", "pr_comments_enabled": false}},
+        "build_config": {"root_dir": "web", "build_command": "", "destination_dir": "public"}})
+}
+
+/// Connects the Pages project to the GitHub repository so every push to main updates the site. Not fatal: Cloudflare only accepts
+/// it once its GitHub app has been authorised for the repository (a one-time step in the dashboard), so on refusal the site stays a
+/// direct upload and the steps are printed.
+fn connect_git(cf: &Cf, acc: &str, project: &str) {
+    let path = format!("/accounts/{acc}/pages/projects/{project}");
+    if let Ok(p) = cf.get(&path) {
+        if !s(&p["source"]["type"]).is_empty() { step("Pages project already builds from a git repository"); return; }
+    }
+    let repo = repo();
+    match cf.call("PATCH", &path, Some(git_source_body(&repo))) {
+        Ok(_) => step(&format!("Pages project builds from github.com/{repo} (every push to main updates the site)")),
+        Err(e) => {
+            println!("  ! could not connect the Pages project to github.com/{repo}: {e}");
+            println!("    The site is uploaded directly instead. To have pushes update it, authorise Cloudflare's GitHub app once:");
+            println!("    Workers & Pages > {project} > Settings > Build > Git repository > Connect, pick {repo}, branch main,");
+            println!("    root directory web, build output directory public, empty build command. Then run setup again.");
+        }
+    }
 }
 
 /// Reads one thing per permission the setup needs, so a token that lacks one is named instead of failing half way.
@@ -199,5 +232,10 @@ pub fn deploy(token: &str, acc: &str, project: &str, web_dir: &std::path::Path) 
 mod tests {
     use super::*;
     #[test] fn base64_matches_known_values() { assert_eq!(b64(b"foobar"), "Zm9vYmFy"); assert_eq!(b64(b"fo"), "Zm8="); assert_eq!(b64(b"f"), "Zg=="); }
+    #[test] fn git_body_uses_web_root_and_public_output() {
+        let b = git_source_body("alice/chat");
+        assert_eq!(b["source"]["config"]["owner"], "alice"); assert_eq!(b["source"]["config"]["repo_name"], "chat");
+        assert_eq!(b["build_config"]["root_dir"], "web"); assert_eq!(b["build_config"]["destination_dir"], "public"); assert_eq!(b["build_config"]["build_command"], "");
+    }
     #[test] fn zone_candidates() { assert_eq!(suffixes("a.b.example.org"), ["a.b.example.org", "b.example.org", "example.org"]); }
 }
