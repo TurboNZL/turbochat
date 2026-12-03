@@ -7,7 +7,9 @@ A live instance (Cloudflare mode, server 2026.12.2) was exercised from a headles
 
 ## Not done
 - **Remove a member from a group.** There is no API or UI for it, and an owner cannot remove an account that is no longer usable. Needed: owner-only remove (and leave), with the live `group.update` event. Test accounts created during testing currently stay in the member list.
-- **Tweaks from the owner.** A list is coming from them; start from it.
+- **Owner's tweak list, session 8.** Done (tested in headless Chromium only, never on a phone): swipe to reply, larger photos plus a full-screen viewer, emoji picker (also stickers and GIF tabs), photo/sticker thumbnails in search, chat backgrounds (per device), opt-in read receipts, ring light option, chat names without `#`, one search per scope, no brand or status dot, admin panel and `turbochat-server admin <name>`, a clearer push-registration error. **Not done:** camera AR filters (needs a face-landmark model plus a WebGL overlay system; a project of its own), GIFs need a Giphy API key set in Settings, Admin panel (the feature is untested against real Giphy), and push registration still fails where the browser cannot reach its push service (Brave without the Google push toggle).
+- **Admin.** `is_admin` on users; the first account and the existing owner are admins after the migration. Admins can promote, demote and delete accounts (messages and files go with them; groups they created pass to another member).
+- **Read receipts.** Opt-in per user. The marker moves only when the user sends a message or opens a view-once item (everything before it counts as read). Only users who opted in see markers.
 - **Flash on the Android rear camera** reported not working (the front flash is the app's white screen). Ideas: keep the torch on while the camera is open, and show a toast when no torch is available. Needs a real device to confirm.
 - QR image for TOTP set-up.
 - Per-channel mute.

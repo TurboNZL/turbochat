@@ -59,6 +59,7 @@ QR image for TOTP; per-channel mute; real push delivery (only tested against a s
 - **Never touch the machine's existing `cloudflared` service.** The installer once ran `cloudflared service uninstall` then `install` with this app's token, which replaced the tunnel the owner's other apps (same Pi) were using and took them down. This app's tunnel is its own unit, `turbochat-tunnel`, with the token in `/etc/turbochat/tunnel.env` (0600). Any step that would stop, replace or edit shared system services must be avoided or confirmed first.
 
 ## Session log
+- Session 8: owner's tweak list (see HANDOFF.md): admin panel and `admin` command, read receipts, GIF proxy, emoji tray, swipe to reply, backgrounds, icon set and theme.
 - Session 1: skeleton, schema, setup CLI, installer, placeholder client.
 - Session 7 (see HANDOFF.md for open items): installer no longer replaces the shared cloudflared service (it did, and took down other apps' tunnels).
 - Session 6: fixed "null" in dialogs and the history-load race; Cloudflare walkthrough rewritten around Cloudflare's own guides with a permission preflight (still only tested against a fake).
