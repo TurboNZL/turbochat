@@ -1,7 +1,13 @@
 // Offline shell: static files come from the network when it answers (so a new deploy shows at once) and from cache when offline. The API is never cached.
-const CACHE = 'shell-v4';
+const CACHE = 'shell-v5';
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/style.css', '/icon.svg', '/js/app.js', '/js/api.js', '/js/auth.js', '/js/chat.js', '/js/camera.js', '/js/settings.js', '/js/util.js'])).then(() => self.skipWaiting())); });
-self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
+// On activation drop old caches, take over, and if this replaced an older version, reload the open pages from here. The old page's own code may be too old to do it, so the worker does it.
+self.addEventListener('activate', (e) => { e.waitUntil((async () => {
+  const old = (await caches.keys()).filter((k) => k !== CACHE);
+  await Promise.all(old.map((k) => caches.delete(k)));
+  await self.clients.claim();
+  if (old.length) for (const c of await self.clients.matchAll({ type: 'window' })) c.navigate(c.url).catch(() => {});
+})()); });
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.startsWith('/api/')) return;
