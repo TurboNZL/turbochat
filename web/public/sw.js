@@ -1,5 +1,5 @@
 // Offline shell: static files come from the network when it answers (so a new deploy shows at once) and from cache when offline. The API is never cached.
-const CACHE = 'shell-v3';
+const CACHE = 'shell-v4';
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/style.css', '/icon.svg', '/js/app.js', '/js/api.js', '/js/auth.js', '/js/chat.js', '/js/camera.js', '/js/settings.js', '/js/util.js'])).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
