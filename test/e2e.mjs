@@ -57,7 +57,7 @@ try {
   await alice.page.click('text=New group');
   await alice.page.fill('dialog input', 'Home'); await alice.page.click('dialog >> text=Create');
   await alice.page.waitForSelector('.chan.on:has-text("general")');
-  await alice.page.click('button[title="New channel"]');
+  await alice.page.click('button[title="New chat"]');
   await alice.page.fill('dialog input', 'cat photos'); await alice.page.click('dialog >> text=Create');
   await alice.page.waitForSelector('.chan:has-text("cat-photos")');
   step('group and a second channel created');
@@ -100,7 +100,7 @@ try {
   step('reply quoting and live edit');
 
   // ---- search
-  await alice.page.click('.pane button[aria-label="Search"]');
+  await alice.page.click('.pane button[aria-label="Search this chat"]');
   await alice.page.fill('.searchlayer input', 'salm');
   await alice.page.waitForSelector('.hit:has-text("Bob") >> nth=0', { timeout: 1 }).catch(() => {});
   await alice.page.waitForSelector('.hit mark:has-text("salm")');
@@ -173,7 +173,7 @@ try {
   step('view-once: locked until opened, opens once, second open refused');
 
   // ---- stickers
-  await alice.page.click('button[aria-label="Stickers"]');
+  await alice.page.click('button[aria-label="Emoji, stickers and GIFs"]'); await alice.page.click('.tab[aria-label="Stickers"]');
   const [chooser] = await Promise.all([alice.page.waitForEvent('filechooser'), alice.page.click('.tile.add')]);
   await chooser.setFiles({ name: 'blob.png', mimeType: 'image/png', buffer: Buffer.from(await alice.page.evaluate(() => { const c = document.createElement('canvas'); c.width = 80; c.height = 60; const x = c.getContext('2d'); x.fillStyle = '#f90'; x.fillRect(0, 0, 80, 60); return c.toDataURL('image/png').split(',')[1]; }), 'base64') });
   await alice.page.waitForSelector('.stickers .tile:not(.add) img', { timeout: 4000 }).catch(async (e) => { throw new Error('sticker not added; toast: ' + (await alice.page.locator('.toast').allInnerTexts()).join('|')); });
@@ -239,6 +239,85 @@ try {
   step('TOTP: enabled with a code, sign-in by username + code works once per code');
 
 
+  // ---- admin panel API
+  assert.equal((await api(alice.page, 'GET', '/me')).body.user.admin, true, 'the first account is an admin');
+  assert.equal((await api(bob.page, 'GET', '/me')).body.user.admin, false);
+  assert.equal((await api(bob.page, 'GET', '/admin/users')).status, 403);
+  const bobId = (await api(bob.page, 'GET', '/me')).body.user.id, aliceId = (await api(alice.page, 'GET', '/me')).body.user.id;
+  assert.equal((await api(alice.page, 'GET', '/admin/users')).body.length >= 2, true);
+  assert.equal((await api(alice.page, 'POST', `/admin/users/${bobId}/admin`, { admin: true })).status, 200);
+  assert.equal((await api(bob.page, 'GET', '/admin/users')).status, 200);
+  assert.equal((await api(alice.page, 'POST', `/admin/users/${bobId}/admin`, { admin: false })).status, 200);
+  assert.equal((await api(alice.page, 'DELETE', `/admin/users/${aliceId}`)).status, 400, 'cannot delete yourself');
+  assert.equal((await api(bob.page, 'DELETE', `/admin/users/${aliceId}`)).status, 403);
+  // a throwaway account: delete it and check its messages and sessions go
+  const invD = (await api(alice.page, 'POST', `/groups/${gid}/invites`, { hours: 1, max_uses: 1 })).body.code;
+  const dave = await user('dave', true); await dave.page.goto(`${BASE}/?invite=${invD}`);
+  await dave.page.fill('input[placeholder="Your name"]', 'Dave'); await dave.page.click('text=Create account with a passkey');
+  await dave.page.waitForSelector('.chan:has-text("general")');
+  await api(dave.page, 'POST', `/channels/${ch}/messages`, { body: 'dave was here', kind: 'text' });
+  const daveId = (await api(dave.page, 'GET', '/me')).body.user.id;
+  assert.equal((await api(alice.page, 'DELETE', `/admin/users/${daveId}`)).status, 200);
+  assert.equal((await api(dave.page, 'GET', '/me')).body.user, null, 'deleted account is signed out');
+  assert.ok(!(await api(alice.page, 'GET', `/channels/${ch}/messages`)).body.some((m) => m.body === 'dave was here'), 'their messages are gone');
+  assert.equal((await api(alice.page, 'GET', '/search?q=dave')).body.length, 0);
+  await dave.ctx.close();
+  step('admin: only admins reach the panel, promote and demote, delete an account with its messages');
+
+  // ---- read receipts: opt-in on both sides, moved only by sending
+  assert.deepEqual((await api(bob.page, 'GET', `/channels/${ch}/reads`)).body, []);
+  await api(alice.page, 'PATCH', '/me/settings', { read_receipts: true });
+  const m1 = (await api(alice.page, 'POST', `/channels/${ch}/messages`, { body: 'receipt probe 1', kind: 'text' })).body;
+  assert.deepEqual((await api(alice.page, 'GET', `/channels/${ch}/reads`)).body.map((r) => r.user_id), [aliceId], 'alone, only your own marker');
+  assert.deepEqual((await api(bob.page, 'GET', `/channels/${ch}/reads`)).body, [], 'bob has not opted in, so he sees nothing');
+  await api(bob.page, 'PATCH', '/me/settings', { read_receipts: true });
+  const m2 = (await api(bob.page, 'POST', `/channels/${ch}/messages`, { body: 'receipt probe 2', kind: 'text' })).body;
+  const rr = (await api(alice.page, 'GET', `/channels/${ch}/reads`)).body.find((r) => r.name === 'Bob');
+  assert.equal(rr.message_id, m2.id, 'sending moves the marker to the new message');
+  assert.ok(m2.id > m1.id);
+  await api(bob.page, 'PATCH', '/me/settings', { read_receipts: false });
+  assert.ok(!(await api(alice.page, 'GET', `/channels/${ch}/reads`)).body.some((r) => r.name === 'Bob'), 'turning it off removes the marker');
+  await api(alice.page, 'PATCH', '/me/settings', { read_receipts: false });
+  step('read receipts: opt-in only, moved by sending, removed when switched off');
+
+  // ---- UI: emoji tray, swipe to reply, lightbox, search thumbnails, background, ring light
+  await alice.page.reload(); await alice.page.waitForSelector('.chan:has-text("general")');
+  await alice.page.click('.chan:has-text("general")');
+  await alice.page.click('button[aria-label="Emoji, stickers and GIFs"]');
+  await alice.page.click('.emo >> nth=0');
+  assert.notEqual(await alice.page.inputValue('.composer textarea'), '', 'an emoji lands in the message box');
+  await alice.page.fill('.composer textarea', ''); await alice.page.click('button[aria-label="Emoji, stickers and GIFs"]');
+  await alice.page.evaluate(() => {
+    const b = document.querySelector('.bubble:not(.mine)'); const r = b.getBoundingClientRect();
+    const ev = (t, x) => b.dispatchEvent(new PointerEvent(t, { pointerType: 'touch', pointerId: 7, clientX: x, clientY: r.top + 10, bubbles: true }));
+    ev('pointerdown', r.left + 10); ev('pointermove', r.left + 40); ev('pointermove', r.left + 90); ev('pointerup', r.left + 90);
+  });
+  await alice.page.waitForSelector('.replybar:not([hidden])');
+  step('emoji tray inserts at the cursor; swiping a message starts a reply');
+  await alice.page.click('.replybar button'); 
+  await alice.page.evaluate(async (c) => {
+    const cv = document.createElement('canvas'); cv.width = 640; cv.height = 480; const x = cv.getContext('2d'); x.fillStyle = '#c33'; x.fillRect(0, 0, 640, 480);
+    const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg'));
+    const up = await (await fetch('/api/media?kind=image', { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: blob })).json();
+    await fetch(`/api/channels/${c}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'image', media_id: up.id, body: 'lightbox probe' }) });
+  }, ch);
+  await alice.page.waitForSelector('img.photo');
+  await alice.page.click('img.photo >> nth=0'); await alice.page.waitForSelector('.lightbox img');
+  const lb = await alice.page.locator('.lightbox img').boundingBox(); assert.ok(lb.width > 300, 'lightbox shows the picture large');
+  await alice.page.keyboard.press('Escape'); await alice.page.waitForSelector('.lightbox', { state: 'detached' });
+  await alice.page.click('.side button[aria-label="Search all chats"]'); await alice.page.fill('.searchlayer input', 'has:photo');
+  await alice.page.waitForSelector('.hit .thumb'); await alice.page.click('.searchlayer .bar button');
+  step('lightbox opens large; photo results in search show thumbnails');
+  await alice.page.evaluate(() => localStorage.setItem('chat-bg', JSON.stringify({ type: 'preset', value: 'Aurora' })));
+  await alice.page.reload(); await alice.page.waitForSelector('.msgs.has-bg').catch(() => {}); await alice.page.click('.chan:has-text("general")');
+  assert.ok(await alice.page.locator('.msgs.has-bg').count(), 'chat background applies');
+  assert.equal((await api(alice.page, 'GET', '/gifs/status')).body.enabled, false, 'GIFs are off until an admin adds a key');
+  assert.equal((await api(bob.page, 'PUT', '/admin/gif-key', { key: 'abc' })).status, 403);
+  assert.equal((await api(alice.page, 'PUT', '/admin/gif-key', { key: 'abc123' })).body.enabled, true);
+  assert.equal((await api(alice.page, 'POST', '/gifs/import', { url: 'https://evil.example.org/x.gif' })).status, 400, 'only Giphy addresses are fetched');
+  await api(alice.page, 'PUT', '/admin/gif-key', { key: '' });
+  step('background preset applies; GIF key is admin-only and imports are limited to Giphy');
+
   // ---- push notifications: a stand-in push service receives, we decrypt with an independent implementation
   const received = [];
   const pushSrv = http.createServer((req, res) => { const chunks = []; req.on('data', (c) => chunks.push(c)); req.on('end', () => { received.push({ headers: req.headers, body: Buffer.concat(chunks), url: req.url }); res.writeHead(201); res.end(); }); });
@@ -272,7 +351,7 @@ try {
   const r = received[0];
   assert.equal(r.headers['content-encoding'], 'aes128gcm'); assert.equal(r.url, '/push/bob-device');
   const note = decrypt(r.body);
-  assert.equal(note.title, 'Alice · #general'); assert.equal(note.body, 'dinner at seven?'); assert.match(note.url, /^\/\?channel=\d+$/);
+  assert.equal(note.title, 'Alice · general'); assert.equal(note.body, 'dinner at seven?'); assert.match(note.url, /^\/\?channel=\d+$/);
   const [, jwt, k] = /^vapid t=([^,]+), k=(.+)$/.exec(r.headers.authorization);
   assert.equal(k, vkey);
   const [h64, c64, s64] = jwt.split('.'); const pub = Buffer.from(vkey, 'base64url');

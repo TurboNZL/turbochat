@@ -4,6 +4,7 @@ mod chat;
 mod cloudflare;
 mod config;
 mod db;
+mod gifs;
 mod media;
 mod push;
 mod setup;
@@ -109,6 +110,10 @@ pub fn router(st: S) -> Router {
         .route("/admin/users/{id}", delete(admin::delete_user))
         .route("/admin/users/{id}/admin", post(admin::set_admin))
         .route("/channels/{id}/reads", get(chat::reads))
+        .route("/gifs/status", get(gifs::status))
+        .route("/gifs/search", get(gifs::search))
+        .route("/gifs/import", post(gifs::import))
+        .route("/admin/gif-key", axum::routing::put(gifs::set_key))
         .route("/push/key", get(push::public_key))
         .route("/push/subscribe", post(push::subscribe).delete(push::unsubscribe))
         .route("/ws", get(ws::handler))

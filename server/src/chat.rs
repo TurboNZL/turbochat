@@ -227,7 +227,7 @@ pub async fn message_create(State(st): State<S>, u: User, Path(c): Path<i64>, Js
         let what = match kind.as_str() { "image" => "photo", k => k };
         if body.is_empty() { format!("[{what}]") } else { format!("[{what}] {}", body.chars().take(120).collect::<String>()) }
     };
-    crate::push::notify(st.clone(), u.id, crate::push::Note { title: format!("{} · #{cname}", u.name), body: text, channel: c });
+    crate::push::notify(st.clone(), u.id, crate::push::Note { title: format!("{} · {cname}", u.name), body: text, channel: c });
     Ok(Json(m))
 }
 

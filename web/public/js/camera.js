@@ -52,25 +52,26 @@ export { MODES };
 /** Opens the camera. `send({blob, kind, mode, caption})` is called when the user sends; the promise resolves when the camera closes. */
 export function openCamera({ send, mode: startMode = 'saved' }) {
   return new Promise((resolve) => {
-    let facing = 'user', stream = null, track = null, filter = 0, flash = false, raf = 0, recorder = null, chunks = [], micTrack = null;
+    let facing = 'user', stream = null, track = null, filter = 0, flash = (() => { try { return localStorage.getItem('cam-flash') || 'off'; } catch { return 'off'; } })(), raf = 0, recorder = null, chunks = [], micTrack = null;
     let mode = startMode, closed = false, review = null, holdTimer = 0, recTimer = 0, recStart = 0, torchOn = false;
     const video = h('video', { class: 'cam-src', playsInline: true, muted: true, autoplay: true });
     const canvas = h('canvas', { class: 'cam-view' });
     const render = makeRenderer(canvas);
     const ctx2d = render ? null : canvas.getContext('2d');
     const screenFlash = h('div', { class: 'cam-flash' });
-    const flashBtn = h('button', { class: 'cam-btn', 'aria-label': 'Flash', onclick: () => { flash = !flash; paint(); } });
+    const ringLight = h('div', { class: 'cam-ringlight' });
+    const flashBtn = h('button', { class: 'cam-btn', 'aria-label': 'Flash', onclick: () => { flash = flash === 'off' ? 'shutter' : flash === 'shutter' ? 'ring' : 'off'; try { localStorage.setItem('cam-flash', flash); } catch { /* ignore */ } paint(); ring_(); } });
     const flipBtn = h('button', { class: 'cam-btn', 'aria-label': 'Switch camera', onclick: () => { facing = facing === 'user' ? 'environment' : 'user'; start(); } }, '⟲');
     const shutter = h('button', { class: 'shutter', 'aria-label': 'Take photo or hold to record' });
     const ring = h('div', { class: 'ring' });
     const strip = h('div', { class: 'filters' }, FILTERS.map((f, i) => h('button', { class: 'chip' + (i === 0 ? ' on' : ''), onclick: (e) => { filter = i; for (const c of strip.children) c.classList.remove('on'); e.currentTarget.classList.add('on'); } }, f.name)));
     const msg = h('div', { class: 'cam-msg' });
-    const live = h('div', { class: 'cam-live' }, video, canvas, screenFlash, msg,
+    const live = h('div', { class: 'cam-live' }, video, canvas, ringLight, screenFlash, msg,
       h('div', { class: 'cam-top' }, h('button', { class: 'cam-btn', 'aria-label': 'Close', onclick: () => close() }, '✕'), h('div', { class: 'grow' }), flashBtn, flipBtn),
       h('div', { class: 'cam-bottom' }, strip, h('div', { class: 'shutter-wrap' }, ring, shutter)));
     const root = h('div', { class: 'cam' }, live);
     document.body.append(root);
-    const paint = () => { flashBtn.textContent = flash ? '⚡ On' : '⚡ Off'; flashBtn.classList.toggle('on', flash); };
+    const paint = () => { flashBtn.textContent = flash === 'ring' ? '◎ Ring light' : flash === 'shutter' ? '⚡ On shutter' : '⚡ Off'; flashBtn.classList.toggle('on', flash !== 'off'); };
     paint();
 
     const frame = () => {
@@ -92,18 +93,25 @@ export function openCamera({ send, mode: startMode = 'saved' }) {
       } catch (e) { msg.textContent = e.name === 'NotAllowedError' ? 'Camera access was blocked. Allow it in your browser settings.' : 'No camera available.'; return; }
       track = stream.getVideoTracks()[0];
       video.srcObject = stream; await video.play().catch(() => {});
-      cancelAnimationFrame(raf); frame();
+      cancelAnimationFrame(raf); frame(); ring_();
     }
 
     const hasTorch = () => !!(track?.getCapabilities?.().torch);
+    // Ring light: stays lit while the camera is open (rear: torch, front: a bright ring around the preview).
+    async function ring_() {
+      const lit = flash === 'ring';
+      ringLight.classList.toggle('on', lit && !(facing === 'environment' && hasTorch()));
+      if (!track || !hasTorch() || facing !== 'environment') return;
+      try { await track.applyConstraints({ advanced: [{ torch: lit }] }); torchOn = lit; } catch { if (lit) toast('This camera has no torch'); }
+    }
     async function flashOn() {
-      if (!flash) return;
+      if (flash !== 'shutter') return;
       if (facing === 'environment' && hasTorch()) { try { await track.applyConstraints({ advanced: [{ torch: true }] }); torchOn = true; await new Promise((r) => setTimeout(r, 250)); return; } catch { /* fall through */ } }
       screenFlash.classList.add('on'); await new Promise((r) => setTimeout(r, 300));
     }
     async function flashOff() {
       screenFlash.classList.remove('on');
-      if (torchOn) { torchOn = false; try { await track.applyConstraints({ advanced: [{ torch: false }] }); } catch { /* ignore */ } }
+      if (torchOn && flash !== 'ring') { torchOn = false; try { await track.applyConstraints({ advanced: [{ torch: false }] }); } catch { /* ignore */ } }
     }
 
     async function photo() {
