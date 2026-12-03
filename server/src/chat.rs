@@ -219,6 +219,7 @@ pub async fn message_create(State(st): State<S>, u: User, Path(c): Path<i64>, Js
         params![c, u.id, body, b.reply_to, expires, now(), kind, b.media_id, view_once])?;
     let id = db.last_insert_rowid();
     let m = one_message(&db, 0, id)?;
+    mark_read(&st, &db, u.id, c, id);
     let cname: String = db.query_row("SELECT name FROM channels WHERE id=?1", [c], |r| r.get(0)).unwrap_or_default();
     drop(db);
     st.emit_channel(c, "message.new", m.clone());
@@ -294,9 +295,36 @@ pub async fn message_open(State(st): State<S>, u: User, Path(id): Path<i64>) -> 
     if expired == 1 { return Err(ApiError(axum::http::StatusCode::GONE, "already gone".into())); }
     let added = db.execute("INSERT OR IGNORE INTO views(message_id,user_id,opened_at) VALUES(?1,?2,?3)", params![id, u.id, now()])?;
     if added == 0 { return Err(ApiError(axum::http::StatusCode::CONFLICT, "you already opened this".into())); }
+    mark_read(&st, &db, u.id, c, id);
     drop(db);
     st.emit_user(u.id, "message.viewed", json!({"id": id, "channel_id": c}));
     Ok(Json(json!({"seconds": OPEN_WINDOW})))
+}
+
+// ---------- read receipts (opt-in, and only moved by acting: sending a message or opening a view-once item)
+
+/// Moves this user's read marker in the channel up to `upto`, and tells the other people who also opted in.
+fn mark_read(st: &AppState, db: &Connection, user: i64, channel: i64, upto: i64) {
+    let on: i64 = db.query_row("SELECT read_receipts FROM users WHERE id=?1", [user], |r| r.get(0)).unwrap_or(0);
+    if on != 1 { return; }
+    let _ = db.execute("INSERT INTO channel_reads(user_id,channel_id,message_id) VALUES(?1,?2,?3)
+        ON CONFLICT(user_id,channel_id) DO UPDATE SET message_id=max(message_id,excluded.message_id)", params![user, channel, upto]);
+    let cur: i64 = db.query_row("SELECT message_id FROM channel_reads WHERE user_id=?1 AND channel_id=?2", [user, channel], |r| r.get(0)).unwrap_or(upto);
+    let name: String = db.query_row("SELECT name FROM users WHERE id=?1", [user], |r| r.get(0)).unwrap_or_default();
+    let peers: Vec<i64> = db.prepare("SELECT u.id FROM channels c JOIN members m ON m.group_id=c.group_id JOIN users u ON u.id=m.user_id WHERE c.id=?1 AND u.read_receipts=1")
+        .and_then(|mut q| q.query_map([channel], |r| r.get(0))?.collect()).unwrap_or_default();
+    for p in peers { st.emit_user(p, "read.update", json!({"channel_id": channel, "user_id": user, "name": name, "message_id": cur})); }
+}
+
+/// Where each opted-in member has read up to. Empty for someone who has not opted in themselves.
+pub async fn reads(State(st): State<S>, u: User, Path(c): Path<i64>) -> R {
+    let db = st.db();
+    channel_group(&db, u.id, c)?;
+    let on: i64 = db.query_row("SELECT read_receipts FROM users WHERE id=?1", [u.id], |r| r.get(0))?;
+    if on != 1 { return Ok(Json(json!([]))); }
+    let mut q = db.prepare("SELECT r.user_id,u.name,r.message_id FROM channel_reads r JOIN users u ON u.id=r.user_id WHERE r.channel_id=?1 AND u.read_receipts=1")?;
+    let rows = q.query_map([c], |r| Ok(json!({"user_id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "message_id": r.get::<_, i64>(2)?})))?.collect::<Result<Vec<_>, _>>()?;
+    Ok(Json(json!(rows)))
 }
 
 // ---------- export

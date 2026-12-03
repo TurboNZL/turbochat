@@ -109,7 +109,7 @@ impl From<WebauthnError> for ApiError {
 }
 
 #[derive(Clone, Debug)]
-pub struct User { pub id: i64, pub name: String, pub username: Option<String>, pub is_owner: bool }
+pub struct User { pub id: i64, pub name: String, pub username: Option<String>, pub is_owner: bool, pub is_admin: bool }
 
 pub fn cookie_value(parts: &Parts, name: &str) -> Option<String> {
     let raw = parts.headers.get(header::COOKIE)?.to_str().ok()?;
@@ -123,10 +123,10 @@ impl FromRequestParts<S> for User {
         let h = hash(&tok);
         let db = st.db();
         let (u, seen): (User, i64) = db.query_row(
-            "SELECT u.id,u.name,u.username,u.is_owner,s.last_seen FROM sessions s JOIN users u ON u.id=s.user_id
+            "SELECT u.id,u.name,u.username,u.is_owner,u.is_admin,s.last_seen FROM sessions s JOIN users u ON u.id=s.user_id
              WHERE s.token_hash=?1 AND s.last_seen > ?2",
             rusqlite::params![h, now() - SESSION_DAYS * 86400],
-            |r| Ok((User { id: r.get(0)?, name: r.get(1)?, username: r.get(2)?, is_owner: r.get::<_, i64>(3)? == 1 }, r.get(4)?)),
+            |r| Ok((User { id: r.get(0)?, name: r.get(1)?, username: r.get(2)?, is_owner: r.get::<_, i64>(3)? == 1, is_admin: r.get::<_, i64>(4)? == 1 }, r.get(5)?)),
         ).map_err(|_| ApiError::denied())?;
         if now() - seen > 3600 { let _ = db.execute("UPDATE sessions SET last_seen=?1 WHERE token_hash=?2", rusqlite::params![now(), h]); }
         Ok(u)

@@ -1,3 +1,4 @@
+mod admin;
 mod auth;
 mod chat;
 mod cloudflare;
@@ -103,6 +104,11 @@ pub fn router(st: S) -> Router {
         .route("/stickers/{id}", delete(media::sticker_delete))
         .route("/media", post(media::upload).layer(DefaultBodyLimit::max(90 << 20)))
         .route("/media/{id}", get(media::serve))
+        .route("/me/settings", patch(admin::my_settings))
+        .route("/admin/users", get(admin::users))
+        .route("/admin/users/{id}", delete(admin::delete_user))
+        .route("/admin/users/{id}/admin", post(admin::set_admin))
+        .route("/channels/{id}/reads", get(chat::reads))
         .route("/push/key", get(push::public_key))
         .route("/push/subscribe", post(push::subscribe).delete(push::unsubscribe))
         .route("/ws", get(ws::handler))
@@ -141,7 +147,11 @@ async fn main() {
             tokio::spawn(chat::sweeper(st.clone()));
             axum::serve(l, router(st)).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await.unwrap();
         }
+        "admin" => {
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            if let Err(e) = admin::cli(&args) { eprintln!("{e}"); std::process::exit(1); }
+        }
         "--version" | "-V" => println!("{VERSION}"),
-        _ => { eprintln!("usage: turbochat-server [run|setup|--version]"); std::process::exit(2); }
+        _ => { eprintln!("usage: turbochat-server [run|setup|admin <name>|--version]"); std::process::exit(2); }
     }
 }

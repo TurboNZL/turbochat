@@ -1,7 +1,7 @@
 use rusqlite::Connection;
 use std::path::Path;
 
-const LATEST: i64 = 3;
+const LATEST: i64 = 4;
 
 const V1: &str = "
 CREATE TABLE users(
@@ -69,6 +69,16 @@ CREATE TABLE push_subs(
   endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at INTEGER NOT NULL);
 ";
 
+const V4: &str = "
+ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN read_receipts INTEGER NOT NULL DEFAULT 0;
+UPDATE users SET is_admin=1 WHERE is_owner=1;
+CREATE TABLE channel_reads(
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+  message_id INTEGER NOT NULL, PRIMARY KEY(user_id, channel_id));
+";
+
 /// Opens the database under `data_dir`, migrating by `user_version`.
 /// Refuses a database written by a newer version.
 pub fn open(data_dir: &Path) -> Result<Connection, String> {
@@ -88,6 +98,9 @@ pub fn open(data_dir: &Path) -> Result<Connection, String> {
     }
     if v < 3 {
         conn.execute_batch(&format!("BEGIN; {V3} PRAGMA user_version=3; COMMIT;")).map_err(|e| e.to_string())?;
+    }
+    if v < 4 {
+        conn.execute_batch(&format!("BEGIN; {V4} PRAGMA user_version=4; COMMIT;")).map_err(|e| e.to_string())?;
     }
     Ok(conn)
 }
@@ -111,7 +124,7 @@ mod tests {
         assert_eq!((hit("cat"), hit("dog")), (0, 1));
         c.execute("DELETE FROM messages WHERE id=1", []).unwrap();
         assert_eq!(hit("dog"), 0);
-        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 3);
+        assert_eq!(c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 4);
         drop(c);
         let _ = std::fs::remove_dir_all(dir);
     }
