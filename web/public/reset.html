@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Reset</title>
+<body style="font:16px system-ui;background:#111;color:#eee;padding:24px"><p id="m">Resetting…</p>
+<script>
+(async () => {
+  const m = document.getElementById('m'); let n = 0;
+  try { for (const r of await navigator.serviceWorker.getRegistrations()) { await r.unregister(); n++; } } catch {}
+  try { for (const k of await caches.keys()) { await caches.delete(k); n++; } } catch {}
+  m.textContent = 'Cleared ' + n + ' stored item' + (n === 1 ? '' : 's') + '. Opening the app…';
+  setTimeout(() => location.replace('/'), 800);
+})();
+</script>

@@ -3,3 +3,5 @@
   Cache-Control: no-cache
 /icon-*.png
   Cache-Control: public, max-age=86400
+/reset.html
+  Clear-Site-Data: "cache", "storage"
