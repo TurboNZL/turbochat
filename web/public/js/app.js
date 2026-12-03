@@ -1,3 +1,4 @@
+import { checkForUpdate } from './update.js';
 import { get, post } from './api.js';
 import { $, toast } from './util.js';
 import { showAuth } from './auth.js';
@@ -18,6 +19,8 @@ async function boot() {
 boot();
 
 // A new deploy installs a new worker that takes over at once (skipWaiting + claim); reload once when that happens so the open page is never stale. Also look for one whenever the app comes back to the foreground.
+checkForUpdate();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
 if ('serviceWorker' in navigator) {
   const had = !!navigator.serviceWorker.controller;
   let reloaded = false;
