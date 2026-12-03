@@ -91,10 +91,10 @@ try {
   step('messages arrive live in both directions');
 
   // reply and edit
-  await bob.page.click('.bubble:has-text("who wants tuna") .text'); await bob.page.click('.actions >> text=Reply');
+  await bob.page.click('.bubble:has-text("who wants tuna") .text', { button: 'right' }); await bob.page.click('.ctx >> text=Reply');
   await bob.page.fill('textarea', 'also pickles'); await bob.page.keyboard.press('Enter');
   await alice.page.waitForSelector('.quote:has-text("who wants tuna")');
-  await alice.page.click('.bubble.mine:has-text("who wants tuna") .text'); await alice.page.click('.actions >> text=Edit');
+  await alice.page.click('.bubble.mine:has-text("who wants tuna") .text', { button: 'right' }); await alice.page.click('.ctx >> text=Edit');
   await alice.page.fill('dialog input', 'who wants salmon tonight?'); await alice.page.click('dialog >> text=Save');
   await bob.page.waitForSelector('.bubble:has-text("salmon"):has-text("edited")');
   step('reply quoting and live edit');
@@ -173,7 +173,7 @@ try {
   step('view-once: locked until opened, opens once, second open refused');
 
   // ---- stickers
-  await alice.page.click('button[aria-label="Emoji, stickers and GIFs"]'); await alice.page.click('.tab[aria-label="Stickers"]');
+  await alice.page.click('button[aria-label="Emoji, stickers and GIFs"]'); await alice.page.click('.tab[aria-label="Stickers and saved GIFs"]');
   const [chooser] = await Promise.all([alice.page.waitForEvent('filechooser'), alice.page.click('.tile.add')]);
   await chooser.setFiles({ name: 'blob.png', mimeType: 'image/png', buffer: Buffer.from(await alice.page.evaluate(() => { const c = document.createElement('canvas'); c.width = 80; c.height = 60; const x = c.getContext('2d'); x.fillStyle = '#f90'; x.fillRect(0, 0, 80, 60); return c.toDataURL('image/png').split(',')[1]; }), 'base64') });
   await alice.page.waitForSelector('.stickers .tile:not(.add) img', { timeout: 4000 }).catch(async (e) => { throw new Error('sticker not added; toast: ' + (await alice.page.locator('.toast').allInnerTexts()).join('|')); });
@@ -308,7 +308,7 @@ try {
   await alice.page.click('.side button[aria-label="Search all chats"]'); await alice.page.fill('.searchlayer input', 'has:photo');
   await alice.page.waitForSelector('.hit .thumb'); await alice.page.click('.searchlayer .bar button');
   step('lightbox opens large; photo results in search show thumbnails');
-  await alice.page.evaluate(() => localStorage.setItem('chat-bg', JSON.stringify({ type: 'preset', value: 'Aurora' })));
+  await alice.page.evaluate((c) => localStorage.setItem('chat-bg:' + c, JSON.stringify({ type: 'preset', value: 'Aurora' })), ch);
   await alice.page.reload(); await alice.page.waitForSelector('.msgs.has-bg').catch(() => {}); await alice.page.click('.chan:has-text("general")');
   assert.ok(await alice.page.locator('.msgs.has-bg').count(), 'chat background applies');
   assert.equal((await api(alice.page, 'GET', '/gifs/status')).body.enabled, false, 'GIFs are off until an admin adds a key');
@@ -316,7 +316,20 @@ try {
   assert.equal((await api(alice.page, 'PUT', '/admin/gif-key', { key: 'abc123' })).body.enabled, true);
   assert.equal((await api(alice.page, 'POST', '/gifs/import', { url: 'https://evil.example.org/x.gif' })).status, 400, 'only Giphy addresses are fetched');
   await api(alice.page, 'PUT', '/admin/gif-key', { key: '' });
-  step('background preset applies; GIF key is admin-only and imports are limited to Giphy');
+  step('background preset applies (per chat); GIF key is admin-only and imports are limited to Giphy');
+  // search prompts, context menu, saving a picture to stickers, no lifetime chip by default
+  await alice.page.click('.side button[aria-label="Search all chats"]');
+  await alice.page.waitForSelector('.hints .sug:has-text("from:")');
+  await alice.page.click('.hints .sug:has-text("from:")'); await alice.page.waitForSelector('.hints .sug:has-text("Bob")');
+  await alice.page.click('.hints .sug:has-text("Bob")');
+  assert.match(await alice.page.inputValue('.searchlayer input'), /^from:Bob $/);
+  await alice.page.click('.searchlayer .bar button');
+  assert.equal(await alice.page.locator('.lifetime:visible').count(), 0, 'the lifetime chip only shows when it is not Saved');
+  await alice.page.click('img.photo >> nth=0'); await alice.page.keyboard.press('Escape');
+  await alice.page.click('.bubble:has(img.photo)', { button: 'right', position: { x: 6, y: 6 } });
+  await alice.page.click('.ctx >> text=Save to stickers'); await alice.page.waitForSelector('.toast:has-text("Saved to your stickers")');
+  assert.ok((await api(alice.page, 'GET', '/stickers')).body.length >= 2, 'a picture from a chat joins the stickers');
+  step('search shows filter buttons as you type; right click menu saves a picture to stickers');
 
   // ---- push notifications: a stand-in push service receives, we decrypt with an independent implementation
   const received = [];

@@ -59,3 +59,25 @@ export function toast(msg) {
   document.body.append(t); setTimeout(() => t.classList.add('show'), 10);
   setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, 3200);
 }
+
+// A custom menu at a point (right click). items: [label, fn, { danger, icon }] or null for a divider. Closes on any outside action.
+export function contextMenu(x, y, items) {
+  document.querySelectorAll('.ctx').forEach((m) => m.remove());
+  const menu = h('div', { class: 'ctx', role: 'menu' });
+  const close = () => { menu.remove(); for (const [t, f] of off) document.removeEventListener(t, f, true); };
+  const off = [];
+  for (const it of items.filter(Boolean)) {
+    const [label, fn, opt = {}] = it;
+    menu.append(h('button', { class: 'ctx-item' + (opt.danger ? ' danger' : ''), role: 'menuitem', onclick: () => { close(); fn(); } }, opt.icon || null, label));
+  }
+  if (!menu.children.length) return;
+  document.body.append(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px';
+  const on = (t, f) => { off.push([t, f]); document.addEventListener(t, f, true); };
+  on('pointerdown', (e) => { if (!menu.contains(e.target)) close(); });
+  on('keydown', (e) => { if (e.key === 'Escape') close(); });
+  on('scroll', close); on('contextmenu', (e) => { if (!menu.contains(e.target)) close(); });
+  window.addEventListener('blur', close, { once: true });
+}

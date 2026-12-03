@@ -1,14 +1,14 @@
 // The signed-in app: groups and channels, messages, search, composer, stickers, camera.
 import { get, post, patch, del, upload, connect } from './api.js';
-import { h, $, clear, timeOf, dayOf, left, modal, toast } from './util.js';
+import { h, $, clear, timeOf, dayOf, left, modal, toast, contextMenu } from './util.js';
 import { openCamera, MODES, modeLabel, modeToApi } from './camera.js';
 import { openSettings } from './settings.js';
 import { icon } from './icons.js';
 import { EMOJI, CATEGORY_ICON, list as emojiList, recent as recentEmoji, remember as rememberEmoji } from './emoji.js';
-import { applyBackground } from './background.js';
+import { applyBackground, openBackgroundPicker } from './background.js';
 
 export function mountChat(root, me, onLogout) {
-  const S = { groups: [], channel: null, group: null, msgs: [], unread: new Set(), mode: 'saved', reply: null, jumped: false, online: false, stickers: null, loadingOlder: false, atStart: false, reads: [], tray: null, trayTab: 'emoji', gif: null };
+  const S = { groups: [], channel: null, group: null, msgs: [], unread: new Set(), mode: 'saved', reply: null, jumped: false, online: false, stickers: null, loadingOlder: false, atStart: false, reads: [], modes: {}, fresh: new Set(), tray: null, trayTab: 'emoji', gif: null };
   const el = {};
   const find = (id) => S.groups.flatMap((g) => g.channels.map((c) => ({ c, g }))).find((x) => x.c.id === id);
 
@@ -18,7 +18,7 @@ export function mountChat(root, me, onLogout) {
   el.msgs = h('div', { class: 'msgs' });
   el.replyBar = h('div', { class: 'replybar', hidden: true });
   el.input = h('textarea', { rows: 1, placeholder: 'Message', maxLength: 4000, enterKeyHint: 'send' });
-  el.modeBtn = h('button', { class: 'chip', title: 'How long messages are kept', onclick: pickMode }, modeLabel(S.mode));
+  el.modeBtn = h('button', { class: 'chip lifetime', title: 'Message lifetime for this chat', onclick: pickMode, hidden: true }, modeLabel(S.mode));
   el.stickerPanel = h('div', { class: 'tray', hidden: true });
   el.file = h('input', { type: 'file', accept: 'image/*,video/*', hidden: true, onchange: onFile });
   el.status = h('div', { class: 'offline', hidden: true }, 'Reconnecting…');
@@ -38,7 +38,6 @@ export function mountChat(root, me, onLogout) {
   const app = h('div', { class: 'app', dataset: { view: 'list' } }, el.side, el.pane);
   clear(root).append(app);
 
-  applyBackground(el.msgs);
   el.input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendText(); } });
   el.input.addEventListener('input', () => { el.input.style.height = 'auto'; el.input.style.height = Math.min(140, el.input.scrollHeight) + 'px'; });
 
@@ -58,7 +57,7 @@ export function mountChat(root, me, onLogout) {
     clear(el.side).append(
       h('header', { class: 'bar side-bar' },
         h('button', { class: 'searchbox', 'aria-label': 'Search all chats', onclick: () => openSearch() }, icon('search', 18), h('span', {}, 'Search')),
-        h('button', { class: 'icon', 'aria-label': 'Settings', title: 'Settings', onclick: () => openSettings({ me, onLogout, refresh: async () => { await loadGroups(); await loadReads(); renderMsgs('keep', el.msgs.scrollHeight); }, background: () => applyBackground(el.msgs) }) }, icon('settings'))),
+        h('button', { class: 'icon', 'aria-label': 'Settings', title: 'Settings', onclick: () => openSettings({ me, onLogout, refresh: async () => { await loadGroups(); await loadReads(); renderMsgs('keep', el.msgs.scrollHeight); }}) }, icon('settings'))),
       h('div', { class: 'groups' }, S.groups.length ? S.groups.map(groupBlock) : h('p', { class: 'empty' }, 'No groups yet. Create one or join with an invite code.')),
       h('div', { class: 'row pad foot' }, h('button', { class: 'btn', onclick: newGroup }, 'New group'), h('button', { class: 'btn ghost', onclick: joinGroup }, 'Join with code')));
   }
@@ -67,8 +66,16 @@ export function mountChat(root, me, onLogout) {
       h('button', { class: 'icon sm', title: 'Invite', 'aria-label': 'Invite', onclick: () => invite(g) }, icon('invite', 16)),
       h('button', { class: 'icon sm', title: 'New chat', 'aria-label': 'New chat', onclick: () => newChannel(g) }, icon('plus', 16)),
       h('button', { class: 'icon sm', title: 'Group options', 'aria-label': 'Group options', onclick: () => groupMenu(g) }, icon('more', 16))),
-    g.channels.map((c) => h('button', { class: 'chan' + (S.channel?.id === c.id ? ' on' : '') + (S.unread.has(c.id) ? ' unread' : ''), onclick: () => openChannel(g, c) }, h('span', { class: 'cname' }, c.name), S.unread.has(c.id) ? h('span', { class: 'badge' }) : null)));
+    g.channels.map((c) => h('button', { class: 'chan' + (S.channel?.id === c.id ? ' on' : '') + (S.unread.has(c.id) ? ' unread' : ''), onclick: () => openChannel(g, c), oncontextmenu: (e) => { e.preventDefault(); channelMenu(e.clientX, e.clientY, g, c); } }, h('span', { class: 'cname' }, c.name), S.unread.has(c.id) ? h('span', { class: 'badge' }) : null)));
 
+  function channelMenu(x, y, g, c) {
+    contextMenu(x, y, [
+      ['Open', () => openChannel(g, c)],
+      S.unread.has(c.id) ? ['Mark as read', () => { S.unread.delete(c.id); renderSide(); }] : null,
+      ['Rename', async () => { const n = await modal({ title: 'Rename chat', input: { value: c.name }, ok: 'Save' }); if (n) await patch(`/channels/${c.id}`, { name: n }).catch((e) => toast(e.message)); }],
+      ['Export as text', () => { const a = h('a', { href: `/api/channels/${c.id}/export?format=txt`, download: '' }); document.body.append(a); a.click(); a.remove(); }],
+    ]);
+  }
   async function loadGroups() {
     S.groups = await get('/groups');
     if (S.channel) { const f = find(S.channel.id); if (!f) { S.channel = S.group = null; S.msgs = []; renderMsgs(); } else { S.channel = f.c; S.group = f.g; } }
@@ -77,7 +84,7 @@ export function mountChat(root, me, onLogout) {
   const renderTitle = () => { clear(el.title).append(S.channel ? h('div', {}, h('strong', {}, S.channel.name), h('div', { class: 'sub' }, S.group.name + ' · ' + S.group.members.map((m) => m.name).join(', '))) : null); };
 
   async function openChannel(g, c, aroundId) {
-    S.group = g; S.channel = c; S.unread.delete(c.id); S.reply = null; S.atStart = false; S.jumped = !!aroundId;
+    S.group = g; S.channel = c; S.unread.delete(c.id); S.mode = S.modes[c.id] || 'saved'; paintMode(); applyBackground(el.msgs, c.id); S.reply = null; S.atStart = false; S.jumped = !!aroundId;
     app.dataset.view = 'chat'; renderSide(); renderTitle(); renderReply();
     S.msgs = [];                       // messages that arrive while the history loads land here
     const fetched = await get(`/channels/${c.id}/messages?limit=60` + (aroundId ? `&before=${aroundId + 1}` : ''));
@@ -158,13 +165,14 @@ export function mountChat(root, me, onLogout) {
     const quoted = m.reply_to && S.msgs.find((x) => x.id === m.reply_to);
     const first = !prev || prev.author_id !== m.author_id || prev.created_at < m.created_at - 300;
     const multi = S.group && S.group.members.length > 2;
-    const b = h('div', { class: 'bubble' + (mine ? ' mine' : '') + (m.kind === 'sticker' ? ' bare' : '') + (first ? ' first' : ''), dataset: { id: m.id } },
+    const b = h('div', { class: 'bubble' + (mine ? ' mine' : '') + (m.kind === 'sticker' ? ' bare' : '') + (first ? ' first' : '') + (S.fresh.has(m.id) ? ' pop' : ''), dataset: { id: m.id } },
       !mine && first && multi ? h('div', { class: 'who' }, m.author) : null,
       m.reply_to ? h('div', { class: 'quote', onclick: (e) => { e.stopPropagation(); const t = $(`[data-id="${m.reply_to}"]`, el.msgs); if (t) { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); t.classList.add('flash'); setTimeout(() => t.classList.remove('flash'), 1700); } } }, quoted ? `${quoted.author}: ${quoted.kind === 'text' ? quoted.body : '[' + quoted.kind + ']'}` : 'Earlier message') : null,
       m.kind !== 'text' ? media(m) : null,
       m.body ? h('div', { class: 'text' }, m.body) : null,
       h('div', { class: 'meta' }, m.expires_at ? [icon('clock', 12), ' ' + left(m.expires_at) + ' · '] : null, m.edited_at ? 'edited · ' : '', timeOf(m.created_at)));
-    b.addEventListener('click', (e) => { if (e.target.closest('button, a, video, img, .quote')) return; toggleActions(b, m, mine); });
+    b.addEventListener('click', (e) => { if (e.pointerType === 'mouse' || e.target.closest('button, a, video, img, .quote')) return; toggleActions(b, m, mine); });
+    b.addEventListener('contextmenu', (e) => { e.preventDefault(); messageMenu(e.clientX, e.clientY, m, mine); });
     swipeToReply(b, m);
     const seen = mine ? S.reads.filter((r) => r.user_id !== me.id && r.message_id >= m.id && !S.msgs.some((x) => x.author_id === me.id && x.id > m.id && x.id <= r.message_id)) : [];
     const wrap = h('div', { class: 'brow' + (mine ? ' mine' : '') }, !mine && multi ? (first ? avatar(m.author) : h('div', { class: 'avatar ghost' })) : null, h('div', { class: 'swipe-ic' }, icon('reply', 18)), b);
@@ -191,6 +199,18 @@ export function mountChat(root, me, onLogout) {
     b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
     b.addEventListener('click', (e) => { if (dx > 6) { e.stopImmediatePropagation(); dx = 0; } }, true);
   }
+  function messageMenu(x, y, m, mine) {
+    const savable = m.media_id && (m.kind === 'image' || m.kind === 'sticker') && !m.view_once && !m.expired;
+    contextMenu(x, y, [
+      ['Reply', () => { S.reply = m; renderReply(); el.input.focus(); }, { icon: icon('reply', 16) }],
+      m.body ? ['Copy text', () => navigator.clipboard?.writeText(m.body).then(() => toast('Copied'), () => toast('Could not copy'))] : null,
+      savable ? ['Save to stickers', async () => { try { await post('/stickers/from-message', { message_id: m.id }); S.stickers = null; toast('Saved to your stickers'); } catch (e) { toast(e.message); } }, { icon: icon('sticker', 16) }] : null,
+      mine && m.kind === 'text' ? ['Edit', () => editMsg(m), { icon: icon('edit', 16) }] : null,
+      null,
+      ['Delete for me', () => delMsg(m, 'me'), { icon: icon('trash', 16) }],
+      mine ? ['Delete for everyone', () => delMsg(m, 'everyone'), { danger: true, icon: icon('trash', 16) }] : null,
+    ]);
+  }
   function toggleActions(b, m, mine) {
     const open = $('.actions', b); if (open) { open.remove(); return; }
     document.querySelectorAll('.actions').forEach((a) => a.remove());
@@ -211,10 +231,11 @@ export function mountChat(root, me, onLogout) {
   }
 
   // ---------- sending
+  function paintMode() { el.modeBtn.textContent = modeLabel(S.mode); el.modeBtn.hidden = S.mode === 'saved'; }
   async function pickMode() {
     const sel = h('div', { class: 'modes' }, MODES.map(([k, label]) => h('label', {}, h('input', { type: 'radio', name: 'mode', value: k, checked: k === S.mode }), ' ' + label)));
     const ok = await modal({ title: 'How long should messages stay?', body: h('div', {}, h('p', { class: 'muted' }, 'View once applies to photos and videos only. Text sent in that mode is saved.'), sel), ok: 'Use' });
-    if (ok) { S.mode = sel.querySelector('input:checked')?.value || 'saved'; el.modeBtn.textContent = modeLabel(S.mode); }
+    if (ok) { S.mode = sel.querySelector('input:checked')?.value || 'saved'; if (S.channel) S.modes[S.channel.id] = S.mode; paintMode(); }
   }
   const textMode = () => { const a = modeToApi(S.mode); return a.mode === 'view_once' ? { mode: 'saved' } : a; };
   async function sendMessage(payload) {
@@ -244,11 +265,12 @@ export function mountChat(root, me, onLogout) {
   // ---------- tray: emoji, stickers, GIFs
   async function toggleTray() {
     el.stickerPanel.hidden = !el.stickerPanel.hidden;
-    if (!el.stickerPanel.hidden) { if (S.trayTab === 'stickers') S.stickers = await get('/stickers'); renderTray(); }
+    if (!el.stickerPanel.hidden) { await trayInit(); if (S.trayTab === 'gif' && !S.gif) S.trayTab = 'emoji'; if (S.trayTab === 'stickers') S.stickers = await get('/stickers'); renderTray(); }
   }
+  async function trayInit() { if (S.gif === null) S.gif = await get('/gifs/status').then((r) => r.enabled, () => false); }
   function renderTray() {
     const tab = (k, ic, label) => h('button', { class: 'tab' + (S.trayTab === k ? ' on' : ''), 'aria-label': label, title: label, onclick: async () => { S.trayTab = k; if (k === 'stickers' && !S.stickers) S.stickers = await get('/stickers').catch(() => []); renderTray(); } }, icon(ic, 20));
-    clear(el.stickerPanel).append(h('div', { class: 'tray-tabs' }, tab('emoji', 'smile', 'Emoji'), tab('stickers', 'sticker', 'Stickers'), tab('gif', 'gif', 'GIFs')), h('div', { class: 'tray-body' }, S.trayTab === 'emoji' ? emojiPane() : S.trayTab === 'gif' ? gifPane() : stickerPane()));
+    clear(el.stickerPanel).append(h('div', { class: 'tray-tabs' }, tab('emoji', 'smile', 'Emoji'), tab('stickers', 'sticker', 'Stickers and saved GIFs'), S.gif ? tab('gif', 'gif', 'Search GIFs') : null), h('div', { class: 'tray-body' }, S.trayTab === 'emoji' ? emojiPane() : S.trayTab === 'gif' ? gifPane() : stickerPane()));
   }
   function insertAtCursor(t) {
     const i = el.input, a = i.selectionStart ?? i.value.length, z = i.selectionEnd ?? a;
@@ -270,7 +292,7 @@ export function mountChat(root, me, onLogout) {
     const box = h('div', { class: 'stickers' },
       h('button', { class: 'tile add', 'aria-label': 'Add a sticker', onclick: addSticker }, icon('plus', 26)),
       ...(S.stickers || []).map((s) => h('button', { class: 'tile', title: s.name || 'sticker', onclick: () => sendSticker(s), oncontextmenu: (e) => { e.preventDefault(); rmSticker(s); } }, h('img', { src: `/api/media/${s.media_id}`, alt: s.name || 'sticker' }))),
-      h('p', { class: 'muted hint' }, S.stickers?.length ? 'Tap to send. Press and hold, or right click, to remove.' : 'Add pictures to use as stickers.'));
+      h('p', { class: 'muted hint' }, S.stickers?.length ? 'Tap to send. Press and hold, or right click, to remove. Right click a picture or GIF in a chat to save it here.' : 'Add pictures or GIFs here, or right click one in a chat and choose Save to stickers.'));
     box.querySelectorAll('.tile:not(.add)').forEach((t, i) => longPress(t, () => rmSticker(S.stickers[i])));
     return box;
   }
@@ -281,9 +303,7 @@ export function mountChat(root, me, onLogout) {
     const load = async () => {
       const my = ++seq;
       try {
-        if (S.gif === null) S.gif = (await get('/gifs/status')).enabled;
-        if (!S.gif) { clear(grid).append(h('p', { class: 'muted hint' }, me.admin ? 'GIFs need a Giphy API key. Add one in Settings, Admin panel.' : 'GIFs are not set up yet. An admin can turn them on.')); q.hidden = true; return; }
-        const rows = await get('/gifs/search?q=' + encodeURIComponent(q.value.trim()));
+                const rows = await get('/gifs/search?q=' + encodeURIComponent(q.value.trim()));
         if (my !== seq) return;
         clear(grid).append(...(rows.length ? rows.map((g) => h('button', { class: 'gif', title: g.title, onclick: () => sendGif(g) }, h('img', { src: g.preview, alt: g.title || 'GIF', loading: 'lazy' }))) : [h('p', { class: 'muted hint' }, 'No GIFs found.')]));
       } catch (e) { clear(grid).append(h('p', { class: 'muted hint' }, e.message)); }
@@ -308,7 +328,8 @@ export function mountChat(root, me, onLogout) {
     const inp = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
       const f = inp.files[0]; inp.remove(); if (!f) return;
       try {
-        const blob = await shrink(f, 512);
+        if (f.type === 'image/gif' && f.size > 6 << 20) throw new Error('That GIF is over 6 MB');
+        const blob = f.type === 'image/gif' ? f : await shrink(f, 512);
         const id = await upload('sticker', blob);
         await post('/stickers', { media_id: id, name: f.name.replace(/\.[^.]+$/, '').slice(0, 40) });
         S.stickers = await get('/stickers'); renderTray();
@@ -351,7 +372,9 @@ export function mountChat(root, me, onLogout) {
   async function chatMenu() {
     if (!S.channel) return;
     const own = S.group.owner_id === me.id;
-    const pick = await choose(S.channel.name, [['txt', 'Export chat as text'], ['json', 'Export chat as JSON'], ['rename', 'Rename channel'], ['clear', 'Clear chat for me', true], own ? ['delete', 'Delete chat for everyone', true] : null].filter(Boolean));
+    const pick = await choose(S.channel.name, [['life', 'Message lifetime'], ['bg', 'Chat background'], ['txt', 'Export chat as text'], ['json', 'Export chat as JSON'], ['rename', 'Rename channel'], ['clear', 'Clear chat for me', true], own ? ['delete', 'Delete chat for everyone', true] : null].filter(Boolean));
+    if (pick === 'life') pickMode();
+    if (pick === 'bg') openBackgroundPicker(S.channel.id, S.channel.name, () => applyBackground(el.msgs, S.channel.id));
     if (pick === 'txt' || pick === 'json') { const a = h('a', { href: `/api/channels/${S.channel.id}/export?format=${pick}`, download: '' }); document.body.append(a); a.click(); a.remove(); }
     if (pick === 'rename') { const n = await modal({ title: 'Rename chat', input: { value: S.channel.name }, ok: 'Save' }); if (n) await patch(`/channels/${S.channel.id}`, { name: n }).catch((e) => toast(e.message)); }
     if (pick === 'clear' && (await modal({ title: 'Clear this chat for you?', body: 'Other people keep their copy.', ok: 'Clear', danger: true }))) await post(`/channels/${S.channel.id}/clear`).catch((e) => toast(e.message));
@@ -360,11 +383,37 @@ export function mountChat(root, me, onLogout) {
 
   // ---------- search
   function openSearch(prefill = '') {
-    const results = h('div', { class: 'results' }, h('p', { class: 'muted pad' }, 'Filters: from:name  in:channel  has:photo|video|sticker|file  before:2026-11-30  after:2026-01-01  "exact phrase"'));
+    const results = h('div', { class: 'results' }, h('p', { class: 'muted pad' }, 'Type a word, or tap a filter above to narrow the search. Put quotes around an exact phrase.'));
     const input = h('input', { type: 'search', placeholder: 'Search messages', autofocus: true });
-    const layer = h('div', { class: 'searchlayer' }, h('header', { class: 'bar' }, h('button', { class: 'icon', 'aria-label': 'Close search', onclick: () => layer.remove() }, icon('back')), input), results);
+    const hints = h('div', { class: 'hints' });
+    const layer = h('div', { class: 'searchlayer' }, h('header', { class: 'bar' }, h('button', { class: 'icon', 'aria-label': 'Close search', onclick: () => layer.remove() }, icon('back')), input), hints, results);
     let timer = 0, seq = 0;
-    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 200); });
+    input.addEventListener('input', () => { suggest(); clearTimeout(timer); timer = setTimeout(run, 200); });
+    // Buttons that follow what you type: filter names first, then values for the filter you started.
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const ago = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return iso(d); };
+    const quote = (v) => (/\s/.test(v) ? `"${v}"` : v);
+    function suggest() {
+      const v = input.value, cut = v.search(/\S*$/), tok = v.slice(cut), at = tok.indexOf(':');
+      const names = [...new Set(S.groups.flatMap((g) => g.members.map((m) => m.name)))];
+      const chans = [...new Set(S.groups.flatMap((g) => g.channels.map((c) => c.name)))];
+      let key = '', opts = [];
+      if (at < 0) {
+        const all = [['from:', 'who sent it'], ['in:', 'which chat'], ['has:', 'photo, video…'], ['before:', 'older than a date'], ['after:', 'newer than a date']];
+        opts = all.filter(([k]) => k.startsWith(tok.toLowerCase())).map(([k, hint]) => ({ label: k, hint, text: k, keep: true }));
+        if (tok && !opts.length) opts = [];
+      } else {
+        key = tok.slice(0, at).toLowerCase(); const val = tok.slice(at + 1).replace(/"/g, '').toLowerCase();
+        const pick = (arr, f = (x) => x) => arr.filter((x) => f(x).toLowerCase().includes(val)).map((x) => ({ label: f(x), text: `${key}:${quote(f(x))} ` }));
+        if (key === 'from') opts = pick(names);
+        else if (key === 'in') opts = pick(chans);
+        else if (key === 'has') opts = pick(['photo', 'video', 'sticker', 'file']);
+        else if (key === 'before' || key === 'after') opts = [['Today', 0], ['Yesterday', 1], ['A week ago', 7], ['A month ago', 30], ['A year ago', 365]].map(([l, n]) => ({ label: l, hint: ago(n), text: `${key}:${ago(n)} ` }));
+      }
+      clear(hints).append(...opts.slice(0, 12).map((o) => h('button', { class: 'chip sug', onmousedown: (e) => e.preventDefault(), onclick: () => { input.value = v.slice(0, cut) + o.text; input.focus(); suggest(); if (!o.keep) { clearTimeout(timer); run(); } } }, o.label, o.hint ? h('span', { class: 'muted' }, ' ' + o.hint) : null)));
+      hints.hidden = !hints.children.length;
+    }
+    input.addEventListener('focus', suggest);
     async function run() {
       const q = input.value.trim(); if (!q) return;
       const my = ++seq;
@@ -378,6 +427,7 @@ export function mountChat(root, me, onLogout) {
       } catch (e) { clear(results).append(h('p', { class: 'muted pad' }, e.message)); }
     }
     document.body.append(layer); input.value = prefill; input.focus(); input.setSelectionRange(prefill.length, prefill.length);
+    suggest();
     if (prefill.trim()) run();
   }
   // a small picture for photos, stickers and videos in search results (view-once and expired items show nothing)
@@ -408,7 +458,7 @@ export function mountChat(root, me, onLogout) {
     if (ev.type === 'message.new') {
       if (S.channel && d.channel_id === S.channel.id && !S.jumped) {
         const nearEnd = el.msgs.scrollHeight - el.msgs.scrollTop - el.msgs.clientHeight < 160 || d.author_id === me.id;
-        S.msgs.push({ ...d, viewed: false }); renderMsgs(nearEnd ? 'end' : 'keep', el.msgs.scrollHeight);
+        S.fresh.add(d.id); S.msgs.push({ ...d, viewed: false }); renderMsgs(nearEnd ? 'end' : 'keep', el.msgs.scrollHeight); S.fresh.delete(d.id);
       } else if (d.author_id !== me.id) { S.unread.add(d.channel_id); renderSide(); }
       if (d.author_id !== me.id && document.hidden) document.title = '• turbochat';
     } else if (inView) {

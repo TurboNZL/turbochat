@@ -34,7 +34,7 @@ pub async fn upload(State(st): State<S>, u: User, Query(q): Query<Up>, req: Requ
     let mime = req.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").split(';').next().unwrap_or("").trim().to_lowercase();
     let (ext, max): (&str, u64) = match q.kind.as_str() {
         "image" => (ext_for(&mime).filter(|_| mime.starts_with("image/")).ok_or_else(|| ApiError::bad("unsupported image type"))?, 20 << 20),
-        "sticker" => (ext_for(&mime).filter(|_| mime.starts_with("image/")).ok_or_else(|| ApiError::bad("unsupported sticker type"))?, 1 << 20),
+        "sticker" => (ext_for(&mime).filter(|_| mime.starts_with("image/")).ok_or_else(|| ApiError::bad("unsupported sticker type"))?, 6 << 20),
         "video" => (ext_for(&mime).filter(|_| mime.starts_with("video/")).ok_or_else(|| ApiError::bad("unsupported video type"))?, 80 << 20),
         "file" => ("bin", 80 << 20),
         _ => return Err(ApiError::bad("unknown kind")),
@@ -122,6 +122,24 @@ pub async fn sticker_add(State(st): State<S>, u: User, Json(b): Json<NewSticker>
     let name: String = b.name.unwrap_or_default().chars().filter(|c| !c.is_control()).take(40).collect();
     db.execute("INSERT INTO stickers(user_id,media_id,name) VALUES(?1,?2,?3)", params![u.id, b.media_id, name])?;
     Ok(Json(json!({"id": db.last_insert_rowid()})))
+}
+
+#[derive(Deserialize)]
+pub struct FromMessage { message_id: i64 }
+
+/// Adds the picture (or GIF) of a message you can see to your own stickers, without copying the file.
+pub async fn sticker_from_message(State(st): State<S>, u: User, Json(b): Json<FromMessage>) -> R {
+    let db = st.db();
+    let (ch, kind, media, vo, expired): (i64, String, Option<String>, i64, i64) = db.query_row(
+        "SELECT channel_id,kind,media_id,view_once,expired FROM messages WHERE id=?1", [b.message_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).map_err(|_| ApiError::missing())?;
+    channel_group(&db, u.id, ch)?;
+    let media = media.ok_or_else(|| ApiError::bad("nothing to save"))?;
+    if (kind != "image" && kind != "sticker") || vo == 1 || expired == 1 { return Err(ApiError::bad("only pictures and GIFs that are not view-once can be saved")); }
+    if db.query_row("SELECT 1 FROM stickers WHERE user_id=?1 AND media_id=?2", params![u.id, media], |_| Ok(())).is_ok() { return Ok(Json(json!({"ok": true, "already": true}))); }
+    let n: i64 = db.query_row("SELECT count(*) FROM stickers WHERE user_id=?1", [u.id], |r| r.get(0))?;
+    if n >= 200 { return Err(ApiError::bad("200 stickers is the limit")); }
+    db.execute("INSERT INTO stickers(user_id,media_id,name) VALUES(?1,?2,'')", params![u.id, media])?;
+    Ok(Json(json!({"ok": true})))
 }
 
 pub async fn sticker_delete(State(st): State<S>, u: User, Path(id): Path<i64>) -> R {

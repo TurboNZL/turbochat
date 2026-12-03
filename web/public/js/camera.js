@@ -60,7 +60,7 @@ export function openCamera({ send, mode: startMode = 'saved' }) {
     const ctx2d = render ? null : canvas.getContext('2d');
     const screenFlash = h('div', { class: 'cam-flash' });
     const ringLight = h('div', { class: 'cam-ringlight' });
-    const flashBtn = h('button', { class: 'cam-btn', 'aria-label': 'Flash', onclick: () => { flash = flash === 'off' ? 'shutter' : flash === 'shutter' ? 'ring' : 'off'; try { localStorage.setItem('cam-flash', flash); } catch { /* ignore */ } paint(); ring_(); } });
+    const flashBtn = h('button', { class: 'cam-btn', 'aria-label': 'Flash', onclick: () => { flash = flash === 'off' ? 'ring' : flash === 'ring' ? 'shutter' : 'off'; try { localStorage.setItem('cam-flash', flash); } catch { /* ignore */ } paint(); ring_(); } });
     const flipBtn = h('button', { class: 'cam-btn', 'aria-label': 'Switch camera', onclick: () => { facing = facing === 'user' ? 'environment' : 'user'; start(); } }, '⟲');
     const shutter = h('button', { class: 'shutter', 'aria-label': 'Take photo or hold to record' });
     const ring = h('div', { class: 'ring' });

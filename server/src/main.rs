@@ -102,6 +102,7 @@ pub fn router(st: S) -> Router {
         .route("/messages/{id}/open", post(chat::message_open))
         .route("/search", get(chat::search))
         .route("/stickers", get(media::stickers).post(media::sticker_add))
+        .route("/stickers/from-message", post(media::sticker_from_message))
         .route("/stickers/{id}", delete(media::sticker_delete))
         .route("/media", post(media::upload).layer(DefaultBodyLimit::max(90 << 20)))
         .route("/media/{id}", get(media::serve))

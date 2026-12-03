@@ -209,7 +209,7 @@ pub async fn message_create(State(st): State<S>, u: User, Path(c): Path<i64>, Js
         let (owner, mkind): (i64, String) = db.query_row("SELECT owner_id,kind FROM media WHERE id=?1", [mid], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|_| ApiError::bad("unknown upload"))?;
         let sticker_ok = kind == "sticker" && db.query_row("SELECT 1 FROM stickers WHERE user_id=?1 AND media_id=?2", params![u.id, mid], |_| Ok(())).is_ok();
         if owner != u.id && !sticker_ok { return Err(ApiError::forbidden("that upload is not yours")); }
-        if mkind != kind && !(kind == "sticker" && mkind == "sticker") { return Err(ApiError::bad("upload type does not match")); }
+        if mkind != kind && !(kind == "sticker" && (mkind == "sticker" || mkind == "image") && sticker_ok) { return Err(ApiError::bad("upload type does not match")); }
     }
     if let Some(r) = b.reply_to {
         let ok: bool = db.query_row("SELECT 1 FROM messages WHERE id=?1 AND channel_id=?2", [r, c], |_| Ok(())).is_ok();
@@ -400,9 +400,9 @@ pub fn parse_query(q: &str) -> Query_ {
     if !cur.is_empty() { toks.push(cur); }
     for t in toks {
         let lower = t.to_lowercase();
-        if let Some(v) = lower.strip_prefix("from:") { out.from = Some(v.trim_start_matches('@').to_string()); }
-        else if let Some(v) = lower.strip_prefix("in:") { out.channel = Some(v.trim_start_matches('#').to_string()); }
-        else if let Some(v) = lower.strip_prefix("has:") { out.has = Some(v.to_string()); }
+        if let Some(v) = lower.strip_prefix("from:") { out.from = Some(v.trim_matches('"').trim_start_matches('@').to_string()); }
+        else if let Some(v) = lower.strip_prefix("in:") { out.channel = Some(v.trim_matches('"').trim_start_matches('#').to_string()); }
+        else if let Some(v) = lower.strip_prefix("has:") { out.has = Some(v.trim_matches('"').to_string()); }
         else if let Some(v) = lower.strip_prefix("before:") { out.before = days_from_date(v).map(|d| d * 86400); }
         else if let Some(v) = lower.strip_prefix("after:") { out.after = days_from_date(v).map(|d| (d + 1) * 86400); }
         else { out.terms.push(t); }
