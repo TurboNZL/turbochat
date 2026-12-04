@@ -167,3 +167,5 @@ mark { background: #7c8cff44; color: var(--fg); border-radius: 3px; }
 .ctx-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: none; border: 0; border-radius: 9px; padding: 8px 12px; font-size: 15px; } .ctx-item:hover, .ctx-item:focus-visible { background: var(--panel2); outline: none; } .ctx-item.danger { color: var(--bad); }
 @keyframes pop { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
 [hidden] { display: none !important; }
+
+.detail { display: block; margin-top: 4px; color: var(--dim); font-size: 12px; }

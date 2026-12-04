@@ -42,17 +42,19 @@ async function create(start) {
   const cred = await navigator.credentials.create(toCreate(start.options));
   return { id: start.id, credential: regJSON(cred) };
 }
-export async function registerPasskey(name, code) {
-  const start = await post('/auth/register/start', { name, code });
-  return post('/auth/register/finish', await create(start));
-}
+export async function registerPasskey(name, code) { return finishRegister(await prepareRegister(name, code)); }
+// Two halves, so a phone can fetch the challenge on one tap and open the passkey sheet straight from the next tap
+// (Safari refuses the sheet when a network wait sits between the tap and the call).
+export const prepareRegister = (name, code) => post('/auth/register/start', { name, code });
+export async function finishRegister(start) { return post('/auth/register/finish', await create(start)); }
 export async function addPasskey() {
   const start = await post('/me/passkeys/start');
   return post('/me/passkeys/finish', await create(start));
 }
-export async function loginPasskey() {
+export const prepareLogin = () => post('/auth/login/start');
+export async function loginPasskey(prepared) {
   if (!window.PublicKeyCredential) throw new Error('This browser does not support passkeys');
-  const start = await post('/auth/login/start');
+  const start = await (prepared || prepareLogin());
   const k = start.options.publicKey;
   k.challenge = b64u.dec(k.challenge);
   (k.allowCredentials || []).forEach((c) => (c.id = b64u.dec(c.id)));
