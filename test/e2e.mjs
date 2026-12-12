@@ -331,6 +331,28 @@ try {
   assert.ok((await api(alice.page, 'GET', '/stickers')).body.length >= 2, 'a picture from a chat joins the stickers');
   step('search shows filter buttons as you type; right click menu saves a picture to stickers');
 
+  // ---- feedback toolbar: off by default, draws a note, uploads notes + screenshot to a (stubbed) GitHub repository
+  assert.equal(await alice.page.locator('.fb-bar').count(), 0, 'the toolbar is off by default');
+  const puts = [];
+  await alice.ctx.route('https://api.github.com/**', (route) => { puts.push({ url: route.request().url(), body: route.request().postDataJSON() }); route.fulfill({ status: 201, contentType: 'application/json', body: '{}' }); });
+  await alice.page.evaluate(() => { localStorage.setItem('feedback.on', '1'); localStorage.setItem('feedback.repo', 'octo/feedback'); localStorage.setItem('feedback.token', 'tok'); });
+  await alice.page.reload(); await alice.page.waitForSelector('.fb-bar');
+  await alice.page.click('.fb-bar button:has-text("Note")'); await alice.page.mouse.click(600, 300);
+  await alice.page.fill('.fb-note textarea', 'cover is cut off'); await alice.page.click('.fb-note button:has-text("Save")');
+  await alice.page.waitForSelector('.fb-pin');
+  await alice.page.waitForTimeout(2500); // the screenshot is taken a moment after a mark
+  await alice.page.click('.fb-bar button:has-text("Send")');
+  for (let i = 0; i < 50 && puts.length < 3; i++) await alice.page.waitForTimeout(200);
+  assert.equal(puts.length, 3, 'notes, annotations and one screenshot were uploaded');
+  assert.ok(puts.every((p) => /\/repos\/octo\/feedback\/contents\/turbochat\/\d{4}-\d\d-\d\d-\d{4}\//.test(p.url)));
+  const notes = Buffer.from(puts.find((p) => p.url.endsWith('notes.md')).body.content, 'base64').toString();
+  assert.match(notes, /cover is cut off/); assert.match(notes, /site: /);
+  assert.ok(puts.some((p) => p.url.endsWith('.png') && Buffer.from(p.body.content, 'base64').subarray(1, 4).toString() === 'PNG'), 'the screenshot is a PNG');
+  await alice.page.waitForSelector('.fb-toast:has-text("Feedback sent")');
+  await alice.page.evaluate(() => localStorage.setItem('feedback.on', '0')); await alice.page.reload(); await alice.page.waitForSelector('.chan');
+  assert.equal(await alice.page.locator('.fb-bar').count(), 0);
+  step('feedback toolbar: off by default, a note and a screenshot are sent to the chosen repository');
+
   // ---- push notifications: a stand-in push service receives, we decrypt with an independent implementation
   const received = [];
   const pushSrv = http.createServer((req, res) => { const chunks = []; req.on('data', (c) => chunks.push(c)); req.on('end', () => { received.push({ headers: req.headers, body: Buffer.concat(chunks), url: req.url }); res.writeHead(201); res.end(); }); });

@@ -4,6 +4,7 @@ import { h, clear, modal, toast, b64u } from './util.js';
 import { api, patch } from './api.js';
 import { icon } from './icons.js';
 import { openAdmin } from './admin.js';
+import { feedbackSettings, setFeedbackSettings } from './feedback-start.js';
 
 export function openSettings({ me, onLogout, refresh }) {
   const body = h('div', { class: 'settings-body' });
@@ -21,6 +22,7 @@ export function openSettings({ me, onLogout, refresh }) {
         h('button', { class: 'btn', onclick: async () => { try { await addPasskey(); toast('Passkey added'); paint(); } catch (e) { toast(e.message || 'Cancelled'); } } }, 'Add a passkey'),
         h('p', { class: 'muted' }, 'Add one on every device that has no synced passkey. On a computer, the browser can offer to use your phone by scanning a QR code.')),
       privacyCard(u),
+      feedbackCard(),
       await notifCard(),
       totpCard(u),
       u.admin ? h('section', { class: 'card' }, h('h3', {}, 'Admin'), h('p', { class: 'muted' }, 'Manage accounts and the GIF key.'), h('button', { class: 'btn', onclick: () => openAdmin({ me: u }) }, [icon('shield', 18), ' Admin panel'])) : null,
@@ -53,6 +55,20 @@ export function openSettings({ me, onLogout, refresh }) {
             toast('Notifications are on'); paint();
           } catch (e) { toast(e.name === 'AbortError' ? 'This browser could not reach its push service. Chrome needs to be able to reach Google, and Brave needs "Use Google Services for Push Messaging" turned on in its settings.' : e.message || 'Could not turn notifications on'); }
         } }, 'Turn on notifications'));
+    }
+    return card;
+  }
+
+  function feedbackCard() {
+    const f = feedbackSettings();
+    const card = h('section', { class: 'card' }, h('h3', {}, 'Feedback toolbar'),
+      h('p', { class: 'muted' }, 'Draw on any screen, drop numbered notes or pick an element, then Send. The session is kept as a draft on this device until you send it.'));
+    card.append(h('button', { class: 'switch' + (f.enabled ? ' on' : ''), role: 'switch', 'aria-checked': String(f.enabled), onclick: async () => { await setFeedbackSettings({ enabled: !f.enabled }); paint(); } }, h('span', { class: 'knob' }), f.enabled ? 'On' : 'Off'));
+    if (f.enabled) {
+      const repo = h('input', { type: 'text', value: f.repo, placeholder: 'owner/feedback-repository', autocapitalize: 'none', autocomplete: 'off', onchange: (e) => setFeedbackSettings({ repo: e.target.value }) });
+      const token = h('input', { type: 'password', value: f.token, placeholder: 'GitHub token', autocomplete: 'off', onchange: (e) => setFeedbackSettings({ token: e.target.value }) });
+      card.append(h('label', { class: 'field' }, h('span', { class: 'muted' }, 'Repository'), repo), h('label', { class: 'field' }, h('span', { class: 'muted' }, 'GitHub token'), token),
+        h('p', { class: 'muted' }, 'Use a fine-grained token that can only read and write contents of that one repository. It stays on this device. Screenshots include whatever is on screen, so messages may be visible in them.'));
     }
     return card;
   }

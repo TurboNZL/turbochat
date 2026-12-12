@@ -169,3 +169,4 @@ mark { background: #7c8cff44; color: var(--fg); border-radius: 3px; }
 [hidden] { display: none !important; }
 
 .detail { display: block; margin-top: 4px; color: var(--dim); font-size: 12px; }
+.field { display: block; margin-top: 10px; } .field input { margin-top: 4px; }
