@@ -63,7 +63,28 @@ export function openSettings({ me, onLogout, refresh }) {
 
   // The look is the engine's picker: styles, colours, wallpaper and the check for newer themes.
   function appearanceCard() {
-    return h('section', { class: 'card bt-panel' }, h('h2', { class: 'bt-panel-title' }, 'Appearance'), h('turbo-themes-picker', {}));
+    return h('section', { class: 'card bt-panel' }, h('h2', { class: 'bt-panel-title' }, 'Appearance'), h('turbo-themes-picker', {}), packsBox());
+  }
+
+  // Extra looks are installed by the person, by typing a repository (Author/Repo/Folder). Nothing is named or installed for them.
+  function packsBox() {
+    const box = h('div', { class: 'packs' });
+    const input = h('input', { type: 'text', placeholder: 'Author/Repo/Folder', 'aria-label': 'Theme pack, as Author/Repo/Folder', autocapitalize: 'none', autocomplete: 'off', spellcheck: false });
+    const paint = () => {
+      const list = window.themes?.packs.list() || [];
+      clear(box).append(h('h3', {}, 'Extra looks'), h('p', { class: 'muted' }, 'Paste a theme pack as Author/Repo/Folder. Its looks and colours then show up in the lists above.'),
+        h('div', { class: 'row' }, input, h('button', { class: 'btn', onclick: async () => {
+          if (!input.value.trim()) return;
+          const r = await window.themes.packs.add(input.value.trim()).catch((e) => ({ ok: false, message: e.message }));
+          toast(r.message || (r.ok ? 'Installed' : 'Could not install')); if (r.ok) { input.value = ''; paint(); }
+        } }, 'Install')),
+        list.map((p) => h('div', { class: 'urow' }, h('span', { class: 'grow' }, `${p.repo}${p.dir ? '/' + p.dir : ''}`), h('button', { class: 'btn ghost', onclick: async () => {
+          if (!(await modal({ title: 'Remove ' + p.repo + '?', body: 'Its looks and colours are removed from this device.', ok: 'Remove', danger: true }))) return;
+          window.themes.packs.remove(p.repo); paint();
+        } }, 'Remove'))));
+    };
+    paint();
+    return box;
   }
 
   function feedbackCard() {
