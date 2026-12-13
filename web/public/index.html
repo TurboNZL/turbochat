@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f1115">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,9 +12,20 @@
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <title>turbochat</title>
+<link rel="stylesheet" href="/vendor/turbothemes/base.css">
 <link rel="stylesheet" href="/style.css">
+
 </head>
 <body>
+<script src="/vendor/turbothemes/engine.global.js"></script>
+<script>
+  // The engine applies the saved look before the first paint; the themes keep themselves up to date.
+  window.themes = TurboThemes.start({
+    persist: true, picker: true, storagePrefix: 'turbochat',
+    appearance: { theme: 'auto', ui: 'auto' },
+    lens: () => !/iPhone|iPad|Android/i.test(navigator.userAgent),
+  });
+</script>
 <div id="root"><p class="boot">turbochat</p></div>
 <script type="module" src="/js/app.js"></script>
 </body>

@@ -59,6 +59,7 @@ QR image for TOTP; per-channel mute; real push delivery (only tested against a s
 - **Never touch the machine's existing `cloudflared` service.** The installer once ran `cloudflared service uninstall` then `install` with this app's token, which replaced the tunnel the owner's other apps (same Pi) were using and took them down. This app's tunnel is its own unit, `turbochat-tunnel`, with the token in `/etc/turbochat/tunnel.env` (0600). Any step that would stop, replace or edit shared system services must be avoided or confirmed first.
 
 ## Session log
+- Session 10: first feedback pass handled. Looks now come from the engine's themes (vendored in `web/public/vendor/turbothemes`, picker in Settings > Appearance; only the built-in styles, no extra packs). App CSS uses the engine tokens; `h()` in `util.js` maps `.btn`/`.ghost`/inputs/cards onto the hook classes. Chat info screen (`js/info.js`), real switch inputs, confirmations on sign out / notifications off / admin changes, chats open at the bottom.
 - Session 9: feedback toolbar ported from the engine module (`web/public/js/feedback*.js`, Settings > Feedback toolbar; html-to-image 1.11.13 vendored in `js/vendor/`, loaded only when a screenshot is taken). Debug recorder not ported (it is specific to another app's cards).
 - Session 8: owner's tweak list (see HANDOFF.md): admin panel and `admin` command, read receipts, GIF proxy, emoji tray, swipe to reply, backgrounds, icon set and theme.
 - Session 1: skeleton, schema, setup CLI, installer, placeholder client.

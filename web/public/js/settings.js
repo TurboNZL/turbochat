@@ -1,6 +1,6 @@
 // Account settings: passkeys, TOTP sign-in, sign out.
 import { get, post, del, addPasskey } from './api.js';
-import { h, clear, modal, toast, b64u } from './util.js';
+import { h, clear, modal, toast, b64u, switchRow } from './util.js';
 import { api, patch } from './api.js';
 import { icon } from './icons.js';
 import { openAdmin } from './admin.js';
@@ -15,23 +15,24 @@ export function openSettings({ me, onLogout, refresh }) {
     const [info, keys] = await Promise.all([get('/me'), get('/me/passkeys')]);
     const u = info.user;
     clear(body).append(
-      h('section', { class: 'card' }, h('h3', {}, 'Account'), h('p', {}, u.name, u.username ? h('span', { class: 'muted' }, '  @' + u.username) : null)),
-      h('section', { class: 'card' }, h('h3', {}, 'Passkeys'),
+      h('section', { class: 'card' }, h('h2', { class: 'bt-panel-title' }, 'Account'), h('p', {}, u.name, u.username ? h('span', { class: 'muted' }, '  @' + u.username) : null)),
+      h('section', { class: 'card' }, h('h2', { class: 'bt-panel-title' }, 'Passkeys'),
         keys.map((k) => h('div', { class: 'row' }, h('span', { class: 'grow' }, `${k.label} · added ${new Date(k.created_at * 1000).toLocaleDateString()}`),
           keys.length > 1 ? h('button', { class: 'btn ghost danger', onclick: async () => { if (await modal({ title: 'Remove this passkey?', ok: 'Remove', danger: true })) { await del('/me/passkeys/' + k.id).catch((e) => toast(e.message)); paint(); } } }, 'Remove') : null)),
         h('button', { class: 'btn', onclick: async () => { try { await addPasskey(); toast('Passkey added'); paint(); } catch (e) { toast(e.message || 'Cancelled'); } } }, 'Add a passkey'),
         h('p', { class: 'muted' }, 'Add one on every device that has no synced passkey. On a computer, the browser can offer to use your phone by scanning a QR code.')),
+      appearanceCard(),
       privacyCard(u),
       feedbackCard(),
       await notifCard(),
       totpCard(u),
-      u.admin ? h('section', { class: 'card' }, h('h3', {}, 'Admin'), h('p', { class: 'muted' }, 'Manage accounts and the GIF key.'), h('button', { class: 'btn', onclick: () => openAdmin({ me: u }) }, [icon('shield', 18), ' Admin panel'])) : null,
-      h('section', { class: 'card' }, h('button', { class: 'btn ghost', onclick: async () => { await post('/auth/logout'); layer.remove(); onLogout(); } }, 'Sign out')));
+      u.admin ? h('section', { class: 'card' }, h('h2', { class: 'bt-panel-title' }, 'Admin'), h('p', { class: 'muted' }, 'Manage accounts and the GIF key.'), h('button', { class: 'btn', onclick: () => openAdmin({ me: u }) }, [icon('shield', 18), ' Admin panel'])) : null,
+      h('section', { class: 'card' }, h('button', { class: 'btn ghost', onclick: async () => { if (!(await modal({ title: 'Sign out of this device?', ok: 'Sign out' }))) return; await post('/auth/logout'); layer.remove(); onLogout(); } }, 'Sign out')));
   }
 
   // Notifications: a Web Push subscription for this device.
   async function notifCard() {
-    const card = h('section', { class: 'card' }, h('h3', {}, 'Notifications'));
+    const card = h('section', { class: 'card' }, h('h2', { class: 'bt-panel-title' }, 'Notifications'));
     const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
     if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
       card.append(h('p', { class: 'muted' }, ios ? 'On iPhone, notifications work once the app is added to the Home Screen (Share, then Add to Home Screen) and opened from there.' : 'This browser does not support notifications.'));
@@ -41,6 +42,7 @@ export function openSettings({ me, onLogout, refresh }) {
     const sub = await reg.pushManager.getSubscription();
     if (sub && Notification.permission === 'granted') {
       card.append(h('p', {}, 'On for this device.'), h('button', { class: 'btn ghost', onclick: async () => {
+        if (!(await modal({ title: 'Turn off notifications on this device?', ok: 'Turn off', danger: true }))) return;
         await api('DELETE', '/push/subscribe', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); paint();
       } }, 'Turn off'));
     } else {
@@ -59,11 +61,16 @@ export function openSettings({ me, onLogout, refresh }) {
     return card;
   }
 
+  // The look is the engine's picker: styles, colours, wallpaper and the check for newer themes.
+  function appearanceCard() {
+    return h('section', { class: 'card bt-panel' }, h('h2', { class: 'bt-panel-title' }, 'Appearance'), h('turbo-themes-picker', {}));
+  }
+
   function feedbackCard() {
     const f = feedbackSettings();
-    const card = h('section', { class: 'card' }, h('h3', {}, 'Feedback toolbar'),
+    const card = h('section', { class: 'card' }, h('h2', { class: 'bt-panel-title' }, 'Feedback toolbar'),
       h('p', { class: 'muted' }, 'Draw on any screen, drop numbered notes or pick an element, then Send. The session is kept as a draft on this device until you send it.'));
-    card.append(h('button', { class: 'switch' + (f.enabled ? ' on' : ''), role: 'switch', 'aria-checked': String(f.enabled), onclick: async () => { await setFeedbackSettings({ enabled: !f.enabled }); paint(); } }, h('span', { class: 'knob' }), f.enabled ? 'On' : 'Off'));
+    card.append(switchRow(f.enabled, f.enabled ? 'On' : 'Off', async (v) => { await setFeedbackSettings({ enabled: v }); paint(); }));
     if (f.enabled) {
       const repo = h('input', { type: 'text', value: f.repo, placeholder: 'owner/feedback-repository', autocapitalize: 'none', autocomplete: 'off', onchange: (e) => setFeedbackSettings({ repo: e.target.value }) });
       const token = h('input', { type: 'password', value: f.token, placeholder: 'GitHub token', autocomplete: 'off', onchange: (e) => setFeedbackSettings({ token: e.target.value }) });
@@ -74,17 +81,18 @@ export function openSettings({ me, onLogout, refresh }) {
   }
 
   function privacyCard(u) {
-    const card = h('section', { class: 'card' }, h('h3', {}, 'Read receipts'),
+    const card = h('section', { class: 'card' }, h('h2', { class: 'bt-panel-title' }, 'Read receipts'),
       h('p', { class: 'muted' }, 'Off by default. When on, people who also have it on can see how far you have read, and you can see them. Reading alone never shows: your marker moves when you send a message or open a view-once photo, and it counts everything up to that point.'));
     const on = !!u.read_receipts;
-    card.append(h('button', { class: 'switch' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(on), onclick: async () => {
-      try { await patch('/me/settings', { read_receipts: !on }); me.read_receipts = !on; await refresh?.(); paint(); } catch (e) { toast(e.message); }
-    } }, h('span', { class: 'knob' }), on ? 'On' : 'Off'));
+    card.append(switchRow(on, on ? 'On' : 'Off', async (v) => {
+      try { await patch('/me/settings', { read_receipts: v }); me.read_receipts = v; await refresh?.(); } catch (e) { toast(e.message); }
+      paint();
+    }));
     return card;
   }
 
   function totpCard(u) {
-    const card = h('section', { class: 'card' }, h('h3', {}, 'Username and authenticator code'),
+    const card = h('section', { class: 'card' }, h('h2', { class: 'bt-panel-title' }, 'Username and authenticator code'),
       h('p', { class: 'muted' }, 'An extra way to sign in where passkeys are awkward. Choose a username and add the secret to an authenticator app.'));
     if (u.totp) {
       card.append(h('p', {}, 'Enabled for @' + u.username + '.'), h('button', { class: 'btn ghost danger', onclick: async () => { if (await modal({ title: 'Turn off code sign-in?', ok: 'Turn off', danger: true })) { await post('/me/totp/disable'); paint(); } } }, 'Turn off'));

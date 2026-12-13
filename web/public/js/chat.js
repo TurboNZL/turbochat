@@ -1,6 +1,7 @@
 // The signed-in app: groups and channels, messages, search, composer, stickers, camera.
 import { get, post, patch, del, upload, connect } from './api.js';
-import { h, $, clear, timeOf, dayOf, left, modal, toast, contextMenu } from './util.js';
+import { h, $, clear, timeOf, dayOf, left, modal, dialog, toast, contextMenu } from './util.js';
+import { openInfo } from './info.js';
 import { openCamera, MODES, modeLabel, modeToApi } from './camera.js';
 import { openSettings } from './settings.js';
 import { icon } from './icons.js';
@@ -14,7 +15,7 @@ export function mountChat(root, me, onLogout) {
 
   // ---------- layout
   el.side = h('aside', { class: 'side' });
-  el.title = h('div', { class: 'title' });
+  el.title = h('div', { class: 'title', role: 'button', tabindex: '0', 'aria-label': 'Chat info', onclick: () => showInfo() });
   el.msgs = h('div', { class: 'msgs' });
   el.replyBar = h('div', { class: 'replybar', hidden: true });
   el.input = h('textarea', { rows: 1, placeholder: 'Message', maxLength: 4000, enterKeyHint: 'send' });
@@ -27,7 +28,7 @@ export function mountChat(root, me, onLogout) {
     h('header', { class: 'bar' },
       ib('back', 'Back', () => app.dataset.view = 'list', 'back'), el.title, h('div', { class: 'grow' }),
       ib('search', 'Search this chat', () => openSearch(S.channel ? `in:${S.channel.name} ` : '')),
-      ib('more', 'Chat options', chatMenu)),
+      ib('users', 'Chat info', showInfo)),
     el.status, el.msgs, el.replyBar, el.stickerPanel,
     h('div', { class: 'composer' },
       ib('camera', 'Camera', () => camera()),
@@ -50,6 +51,10 @@ export function mountChat(root, me, onLogout) {
     if (now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) { lastTap.t = 0; camera(); }
     else lastTap = { t: now, x: e.clientX, y: e.clientY };
   });
+  // Opening a chat lands on the newest message. Photos and videos change the height as they load, so keep the end in view until the person scrolls.
+  const toEnd = () => { if (S.stick) el.msgs.scrollTop = el.msgs.scrollHeight; };
+  for (const t of ['load', 'loadedmetadata']) el.msgs.addEventListener(t, toEnd, true);
+  for (const t of ['wheel', 'touchstart', 'pointerdown', 'keydown']) el.msgs.addEventListener(t, () => { S.stick = false; }, { passive: true });
   el.msgs.addEventListener('scroll', () => { if (el.msgs.scrollTop < 80 && !S.loadingOlder && !S.atStart && S.msgs.length) loadOlder(); });
 
   // ---------- sidebar
@@ -121,7 +126,10 @@ export function mountChat(root, me, onLogout) {
       el.msgs.append(bubble(m, S.msgs[S.msgs.indexOf(m) - 1]));
     }
     if (!S.msgs.length) el.msgs.append(h('p', { class: 'empty' }, 'Nothing here yet. Double tap empty space to open the camera.'));
-    if (scroll === 'end') el.msgs.scrollTop = el.msgs.scrollHeight;
+    if (scroll === 'end') {
+      el.msgs.scrollTop = el.msgs.scrollHeight; S.stick = true;
+      requestAnimationFrame(toEnd); clearTimeout(S.stickT); S.stickT = setTimeout(() => { S.stick = false; }, 4000);
+    }
     else if (scroll === 'keep') el.msgs.scrollTop = el.msgs.scrollHeight - prevHeight;
     else if (typeof scroll === 'number') { const t = $(`[data-id="${scroll}"]`, el.msgs); t?.scrollIntoView({ block: 'center' }); t?.classList.add('flash'); setTimeout(() => t?.classList.remove('flash'), 1700); }
   }
@@ -364,21 +372,33 @@ export function mountChat(root, me, onLogout) {
   }
   function choose(title, items) {
     return new Promise((resolve) => {
-      const dlg = h('dialog', { class: 'modal' }, h('h3', {}, title), items.map(([k, label, danger]) => h('button', { class: 'btn ghost block' + (danger ? ' danger' : ''), onclick: () => { dlg.close(); dlg.remove(); resolve(k); } }, label)), h('button', { class: 'btn ghost block', onclick: () => { dlg.close(); dlg.remove(); resolve(null); } }, 'Cancel'));
-      dlg.addEventListener('cancel', () => { dlg.remove(); resolve(null); });
-      document.body.append(dlg); dlg.showModal();
+      let out = null;
+      const d = dialog({ title, onClose: () => resolve(out),
+        body: [...items.map(([k, label, danger]) => h('button', { class: 'btn ghost block' + (danger ? ' danger' : ''), onclick: () => { out = k; d.close(); } }, label))] });
     });
   }
-  async function chatMenu() {
+  // The overview first; the chat's own settings sit inside it, the rarely used ones behind its menu.
+  function showInfo() {
     if (!S.channel) return;
-    const own = S.group.owner_id === me.id;
-    const pick = await choose(S.channel.name, [['life', 'Message lifetime'], ['bg', 'Chat background'], ['txt', 'Export chat as text'], ['json', 'Export chat as JSON'], ['rename', 'Rename channel'], ['clear', 'Clear chat for me', true], own ? ['delete', 'Delete chat for everyone', true] : null].filter(Boolean));
-    if (pick === 'life') pickMode();
-    if (pick === 'bg') openBackgroundPicker(S.channel.id, S.channel.name, () => applyBackground(el.msgs, S.channel.id));
-    if (pick === 'txt' || pick === 'json') { const a = h('a', { href: `/api/channels/${S.channel.id}/export?format=${pick}`, download: '' }); document.body.append(a); a.click(); a.remove(); }
-    if (pick === 'rename') { const n = await modal({ title: 'Rename chat', input: { value: S.channel.name }, ok: 'Save' }); if (n) await patch(`/channels/${S.channel.id}`, { name: n }).catch((e) => toast(e.message)); }
-    if (pick === 'clear' && (await modal({ title: 'Clear this chat for you?', body: 'Other people keep their copy.', ok: 'Clear', danger: true }))) await post(`/channels/${S.channel.id}/clear`).catch((e) => toast(e.message));
-    if (pick === 'delete' && (await modal({ title: 'Delete ' + S.channel.name + '?', body: 'Every message and file in it is removed for everyone.', ok: 'Delete', danger: true }))) await del(`/channels/${S.channel.id}`).catch((e) => toast(e.message));
+    const g = S.group, c = S.channel, own = g.owner_id === me.id;
+    const exp = (fmt) => { const a = h('a', { href: `/api/channels/${c.id}/export?format=${fmt}`, download: '' }); document.body.append(a); a.click(); a.remove(); };
+    openInfo({
+      me, group: g, channel: c,
+      modeText: () => modeLabel(S.mode),
+      jump: (id) => openChannel(g, c, id),
+      search: () => openSearch(`in:${c.name} `),
+      invite: () => invite(g),
+      lifetime: () => pickMode(),
+      background: () => openBackgroundPicker(c.id, c.name, () => applyBackground(el.msgs, c.id)),
+      more: [
+        ['Rename chat', async () => { const n = await modal({ title: 'Rename chat', input: { value: c.name }, ok: 'Save' }); if (n) await patch(`/channels/${c.id}`, { name: n }).catch((e) => toast(e.message)); }],
+        ['Export as text', () => exp('txt')],
+        ['Export as JSON', () => exp('json')],
+        null,
+        ['Clear chat for me', async () => { if (await modal({ title: 'Clear this chat for you?', body: 'Other people keep their copy.', ok: 'Clear', danger: true })) await post(`/channels/${c.id}/clear`).catch((e) => toast(e.message)); }, { danger: true }],
+        own ? ['Delete chat for everyone', async () => { if (await modal({ title: 'Delete ' + c.name + '?', body: 'Every message and file in it is removed for everyone.', ok: 'Delete', danger: true })) await del(`/channels/${c.id}`).catch((e) => toast(e.message)); }, { danger: true }] : null,
+      ],
+    });
   }
 
   // ---------- search

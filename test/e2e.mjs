@@ -47,7 +47,7 @@ try {
 
   // sign out, then in again with the passkey (discoverable)
   await alice.page.click('button[aria-label="Settings"]');
-  await alice.page.click('text=Sign out');
+  await alice.page.click('section.card >> text=Sign out'); await alice.page.click('.bt-window >> button:has-text("Sign out")');
   await alice.page.waitForSelector('text=Sign in with a passkey');
   await alice.page.click('text=Sign in with a passkey');
   await alice.page.waitForSelector('text=New group');
@@ -55,16 +55,16 @@ try {
 
   // ---- group, channels, invite
   await alice.page.click('text=New group');
-  await alice.page.fill('dialog input', 'Home'); await alice.page.click('dialog >> text=Create');
+  await alice.page.fill('.bt-window input', 'Home'); await alice.page.click('.bt-window >> text=Create');
   await alice.page.waitForSelector('.chan.on:has-text("general")');
   await alice.page.click('button[title="New chat"]');
-  await alice.page.fill('dialog input', 'cat photos'); await alice.page.click('dialog >> text=Create');
+  await alice.page.fill('.bt-window input', 'cat photos'); await alice.page.click('.bt-window >> text=Create');
   await alice.page.waitForSelector('.chan:has-text("cat-photos")');
   step('group and a second channel created');
   // dialogs must not print the word "null" (Element.append stringifies null)
-  await alice.page.click('button[title="Invite"]'); await alice.page.waitForSelector('dialog.modal');
-  assert.ok(!/null/.test(await alice.page.innerText('dialog.modal')), 'invite dialog has no "null"');
-  await alice.page.click('dialog >> text=Close');
+  await alice.page.click('button[title="Invite"]'); await alice.page.waitForSelector('.bt-window');
+  assert.ok(!/null/.test(await alice.page.innerText('.bt-window')), 'invite dialog has no "null"');
+  await alice.page.click('.bt-window >> text=Close');
   const groups = (await api(alice.page, 'GET', '/groups')).body;
   const gid = groups[0].id;
   const inv = (await api(alice.page, 'POST', `/groups/${gid}/invites`, { hours: 1, max_uses: 1 })).body.code;
@@ -95,7 +95,7 @@ try {
   await bob.page.fill('textarea', 'also pickles'); await bob.page.keyboard.press('Enter');
   await alice.page.waitForSelector('.quote:has-text("who wants tuna")');
   await alice.page.click('.bubble.mine:has-text("who wants tuna") .text', { button: 'right' }); await alice.page.click('.ctx >> text=Edit');
-  await alice.page.fill('dialog input', 'who wants salmon tonight?'); await alice.page.click('dialog >> text=Save');
+  await alice.page.fill('.bt-window input', 'who wants salmon tonight?'); await alice.page.click('.bt-window >> text=Save');
   await bob.page.waitForSelector('.bubble:has-text("salmon"):has-text("edited")');
   step('reply quoting and live edit');
 
@@ -165,9 +165,9 @@ try {
   const mid = (await api(alice.page, 'GET', `/channels/${ch}/messages`)).body.find((m) => m.view_once).id;
   assert.equal((await api(alice.page, 'GET', '/media/' + blob)).status, 404, 'view-once media is not fetchable before opening');
   await alice.page.click('text=Tap to view photo');
-  await alice.page.waitForSelector('dialog .once img');
-  assert.ok(!/null/.test(await alice.page.innerText('dialog.modal')), 'view-once dialog has no "null"');
-  await alice.page.click('dialog >> text=Close');
+  await alice.page.waitForSelector('.bt-window .once img');
+  assert.ok(!/null/.test(await alice.page.innerText('.bt-window')), 'view-once dialog has no "null"');
+  await alice.page.click('.bt-window >> text=Close');
   await alice.page.waitForSelector('text=Opened');
   assert.equal((await api(alice.page, 'POST', `/messages/${mid}/open`)).status, 409);
   step('view-once: locked until opened, opens once, second open refused');
