@@ -1,0 +1,12 @@
+{
+  "about": "Featured plugins shown in TurboChat under Settings > Plugins. Each entry: id, name, description, source (Author/Repo/Folder holding plugin.json), optional author. See docs/PLUGINS.md.",
+  "plugins": [
+    {
+      "id": "feedback",
+      "name": "Feedback toolbar",
+      "description": "Draw and write notes on the app and send them to a private repository; mark whether the work on each note is really done.",
+      "source": "TurboNZL/turboengine-extras/Plugins/feedback-toolbar",
+      "author": "TurboNZL"
+    }
+  ]
+}

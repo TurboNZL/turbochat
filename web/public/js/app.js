@@ -2,7 +2,7 @@ import { checkForUpdate } from './update.js';
 import { get, post } from './api.js';
 import { $, toast } from './util.js';
 import { showAuth } from './auth.js';
-import { refreshFeedback } from './feedback-start.js';
+import { startPlugins } from './plugins.js';
 import { mountChat } from './chat.js';
 
 const root = $('#root');
@@ -18,7 +18,8 @@ async function boot() {
   stop = mountChat(root, info.user, boot);
 }
 boot();
-refreshFeedback();
+// plugins (the feedback toolbar is one) start once the app has drawn
+setTimeout(() => { void startPlugins(); }, 0);
 
 // A new deploy installs a new worker that takes over at once (skipWaiting + claim); reload once when that happens so the open page is never stale. Also look for one whenever the app comes back to the foreground.
 checkForUpdate();

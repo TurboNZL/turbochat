@@ -1,0 +1,13 @@
+{
+  "name": "turbochat-plugins",
+  "private": true,
+  "description": "Builds web/public/js/vendor/plugins.js (turboengine plugins module + React for plugin pages). The output is committed: the client has no build step.",
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3",
+    "zustand": "^5.0.13"
+  }
+}

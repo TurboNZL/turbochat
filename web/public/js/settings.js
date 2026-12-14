@@ -4,7 +4,7 @@ import { h, clear, modal, toast, b64u, switchRow } from './util.js';
 import { api, patch } from './api.js';
 import { icon } from './icons.js';
 import { openAdmin } from './admin.js';
-import { feedbackSettings, setFeedbackSettings } from './feedback-start.js';
+import { pluginsCard } from './plugins.js';
 
 export function openSettings({ me, onLogout, refresh }) {
   const body = h('div', { class: 'settings-body' });
@@ -23,7 +23,7 @@ export function openSettings({ me, onLogout, refresh }) {
         h('p', { class: 'muted' }, 'Add one on every device that has no synced passkey. On a computer, the browser can offer to use your phone by scanning a QR code.')),
       appearanceCard(),
       privacyCard(u),
-      feedbackCard(),
+      pluginsCard(),
       await notifCard(),
       totpCard(u),
       u.admin ? h('section', { class: 'card' }, h('h2', { class: 'bt-panel-title' }, 'Admin'), h('p', { class: 'muted' }, 'Manage accounts and the GIF key.'), h('button', { class: 'btn', onclick: () => openAdmin({ me: u }) }, [icon('shield', 18), ' Admin panel'])) : null,
@@ -85,20 +85,6 @@ export function openSettings({ me, onLogout, refresh }) {
     };
     paint();
     return box;
-  }
-
-  function feedbackCard() {
-    const f = feedbackSettings();
-    const card = h('section', { class: 'card' }, h('h2', { class: 'bt-panel-title' }, 'Feedback toolbar'),
-      h('p', { class: 'muted' }, 'Draw on any screen, drop numbered notes or pick an element, then Send. The session is kept as a draft on this device until you send it.'));
-    card.append(switchRow(f.enabled, f.enabled ? 'On' : 'Off', async (v) => { await setFeedbackSettings({ enabled: v }); paint(); }));
-    if (f.enabled) {
-      const repo = h('input', { type: 'text', value: f.repo, placeholder: 'owner/feedback-repository', autocapitalize: 'none', autocomplete: 'off', onchange: (e) => setFeedbackSettings({ repo: e.target.value }) });
-      const token = h('input', { type: 'password', value: f.token, placeholder: 'GitHub token', autocomplete: 'off', onchange: (e) => setFeedbackSettings({ token: e.target.value }) });
-      card.append(h('label', { class: 'field' }, h('span', { class: 'muted' }, 'Repository'), repo), h('label', { class: 'field' }, h('span', { class: 'muted' }, 'GitHub token'), token),
-        h('p', { class: 'muted' }, 'Use a fine-grained token that can only read and write contents of that one repository. It stays on this device. Screenshots include whatever is on screen, so messages may be visible in them.'));
-    }
-    return card;
   }
 
   function privacyCard(u) {
